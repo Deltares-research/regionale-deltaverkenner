@@ -89,6 +89,13 @@ function buildView(profs, unit) {
   // Written as a linear combination so it aggregates correctly over profiles.
   v.s.reductie_ks = v.s.epot_x_kc.map((x, i) => x - v.s.eta[i] - v.s.tekort_vocht[i]);
   v.s.aanvoer_ow = v.s.aanvoer_opp.map((x, i) => x + v.s.doorspoeling[i]);
+  // storage capacity per zone: largest storage of each profile in the year. Every profile percolates
+  // and overflows at some point, so this equals smax1 / smax2. Aggregated like the storages.
+  v.cap = {};
+  for (const z of [1, 2]) {
+    const c = sum(profs.map(p => Math.max(...p.series[`voorraad${z}_begin`], ...p.series[`voorraad${z}_einde`]) * p.area_m2));
+    v.cap[z] = unit === 'mm' ? c / A : c / 1000;
+  }
   // independent closure computation from the exported values
   const s = v.s;
   v.res = { zone1: [], zone2: [] };
@@ -287,28 +294,37 @@ function bez(p0, p1, p2, p3, n = 24) {
   }
   return out;
 }
-// geometry (viewBox 700 x 560)
-const G = { cx0: 140, cx1: 480, surf: 125, z1b: 270, z2t: 320, z2b: 450, aq0: 470, aq1: 552, sw0: 560, sw1: 690 };
-const ARROWS = [
-  { k: 'neerslag', pts: [[235, 14], [235, G.surf - 2]], lab: [225, 44, 'end'] },
-  { k: 'eta', pts: [[305, G.surf - 2], [305, 14]], lab: [317, 44, 'start'], ghost: 'epot_x_kc' },
-  { k: 'aanvoer_gw', pts: [[100, G.aq0 + 20], [100, 80], ...bez([100, 80], [100, 30], [175, 35], [178, G.surf - 2]).slice(1)], lab: [92, 300, 'end'], pipe: true },
-  { k: 'aanvoer_opp', pts: bez([600, 175], [600, 70], [415, 60], [405, G.surf - 2]), lab: [392, 96, 'end'] },
-  { k: 'doorspoeling', pts: bez([655, 175], [655, 25], [465, 25], [455, G.surf - 2]), lab: [560, 22, 'middle'] },
-  { k: 'percolatie', pts: [[235, G.z1b + 2], [235, G.z2t - 2]], lab: [223, 292, 'end'] },
-  { k: 'capillaire_opstijging', pts: [[320, G.z2t - 2], [320, G.z1b + 2]], lab: [332, 292, 'start'] },
-  { k: 'afvoer_spoeling_bypass', pts: [[G.cx1 + 2, 235], [G.sw0 - 2, 235]], lab: [520, 210, 'middle'] },
-  { k: 'overstort2', pts: [[G.cx1 + 2, 390], [G.sw0 - 2, 390]], lab: [520, 365, 'middle'] },
-  { k: 'kwel', pts: [[240, G.aq1 - 4], [240, G.z2b + 2]], lab: [228, 505, 'end'] },
-  { k: 'wegzijging', pts: [[320, G.z2b + 2], [320, G.aq1 - 4]], lab: [332, 505, 'start'] },
-];
+// geometry (viewBox 850 x 560); zone heights follow the storage capacities
+const VB_W = 850;
+function geometry(cap1, cap2) {
+  const g = { cx0: 290, cx1: 630, surf: 125, gap: 44, zb: 450, aq0: 470, aq1: 552, sw0: 710, sw1: 840 };
+  const avail = g.zb - g.surf - g.gap;
+  const h1 = avail * cap1 / ((cap1 + cap2) || 1);
+  g.z1b = g.surf + h1; g.z2t = g.z1b + g.gap; g.z2b = g.zb;
+  const yb = Math.max(g.surf + 8, (g.surf + g.z1b) / 2), yo = (g.z2t + g.z2b) / 2, mx = (g.cx1 + g.sw0) / 2;
+  g.arrows = [
+    { k: 'neerslag', pts: [[385, 14], [385, g.surf - 2]], lab: [375, 44, 'end'] },
+    { k: 'eta', pts: [[455, g.surf - 2], [455, 14]], lab: [467, 44, 'start'], ghost: 'epot_x_kc' },
+    { k: 'aanvoer_gw', pts: [[250, g.aq0 + 20], [250, 80], ...bez([250, 80], [250, 30], [325, 35], [328, g.surf - 2]).slice(1)], lab: [240, 30, 'end'], pipe: true },
+    { k: 'aanvoer_opp', pts: bez([750, 175], [750, 70], [565, 60], [555, g.surf - 2]), lab: [542, 96, 'end'] },
+    { k: 'doorspoeling', pts: bez([805, 175], [805, 25], [615, 25], [605, g.surf - 2]), lab: [710, 22, 'middle'] },
+    { k: 'percolatie', pts: [[385, g.z1b + 2], [385, g.z2t - 2]], lab: [373, g.z1b + 18, 'end'] },
+    { k: 'capillaire_opstijging', pts: [[470, g.z2t - 2], [470, g.z1b + 2]], lab: [482, g.z1b + 18, 'start'] },
+    { k: 'afvoer_spoeling_bypass', pts: [[g.cx1 + 2, yb], [g.sw0 - 2, yb]], lab: [mx, yb - 24, 'middle'] },
+    { k: 'overstort2', pts: [[g.cx1 + 2, yo], [g.sw0 - 2, yo]], lab: [mx, yo - 24, 'middle'] },
+    { k: 'kwel', pts: [[390, g.aq1 - 4], [390, g.z2b + 2]], lab: [378, 505, 'end'] },
+    { k: 'wegzijging', pts: [[470, g.z2b + 2], [470, g.aq1 - 4]], lab: [482, 505, 'start'] },
+  ];
+  return g;
+}
 
 function drawConcept(v) {
   const host = $('concept');
   host.innerHTML = '';
-  const svg = el('svg', { viewBox: '0 0 700 560', role: 'img', 'aria-label': 'Conceptual two-zone soil water balance' }, host);
-  const U = unitLbl();
+  const svg = el('svg', { viewBox: `0 0 ${VB_W} 560`, role: 'img', 'aria-label': 'Conceptual two-zone soil water balance' }, host);
   const per = S.year ? 'year' : `${dekLabel(S.dek)} (dekade ${S.dek})`;
+  const G = geometry(v.cap[1], v.cap[2]);
+  const ARROWS = G.arrows;
 
   // reference for arrow widths
   const keys = ARROWS.map(a => a.k).concat('epot_x_kc');
@@ -322,40 +338,39 @@ function drawConcept(v) {
   st(el('rect', { x: G.cx0, y: G.aq0, width: G.sw1 - G.cx0, height: G.aq1 - G.aq0, rx: 6 }, svg), { fill: 'var(--aquifer)' });
   el('text', { x: G.sw1 - 8, y: G.aq1 - 10, 'text-anchor': 'end', class: 'lbl' }, svg, 'Deep groundwater / regional aquifer');
   // surface water
-  st(el('rect', { x: G.sw0, y: 150, width: G.sw1 - G.sw0, height: 280, rx: 8 }, svg), { fill: 'var(--water)' });
-  el('text', { x: (G.sw0 + G.sw1) / 2, y: 196, 'text-anchor': 'middle', class: 'zone-t' }, svg, 'Surface water');
-  el('text', { x: (G.sw0 + G.sw1) / 2, y: 211, 'text-anchor': 'middle', class: 'lbl' }, svg, '(boezem)');
-  const swx = (G.sw0 + G.sw1) / 2, ain = periodVal(v, 'aanvoer_ow'), aout = periodVal(v, 'water_afgevoerd');
+  const swx = (G.sw0 + G.sw1) / 2;
+  st(el('rect', { x: G.sw0, y: 130, width: G.sw1 - G.sw0, height: 310, rx: 8 }, svg), { fill: 'var(--water)' });
+  el('text', { x: swx, y: 196, 'text-anchor': 'middle', class: 'zone-t' }, svg, 'Surface water');
+  el('text', { x: swx, y: 211, 'text-anchor': 'middle', class: 'lbl' }, svg, '(boezem)');
+  const ain = periodVal(v, 'aanvoer_ow'), aout = periodVal(v, 'water_afgevoerd');
   [['water aangevoerd', fmtU(ain), 296], ['water afgevoerd', fmtU(aout), 332], ['net afgevoerd', (aout - ain >= 0 ? '+' : '') + fmtU(aout - ain), 368]]
     .forEach(([l, val, y]) => {
       el('text', { x: swx, y, 'text-anchor': 'middle', class: 'lbl' }, svg, l);
       el('text', { x: swx, y: y + 14, 'text-anchor': 'middle', class: 'val' }, svg, val);
     });
 
-  // zones
+  // zones: box height = capacity on a shared scale; fill = storage / capacity
+  const panelX = 196, brX = 206, lh = 15, nLines = 4;
+  let nextTop = 0;
   const zone = (z, y0, y1, fill, title) => {
-    const H = y1 - y0, sb = periodStore(v, z);
-    const all = v.s[`voorraad${z}_begin`].concat(v.s[`voorraad${z}_einde`]);
-    const smax = Math.max(...all) || 1;
-    st(el('rect', { x: G.cx0, y: y0, width: G.cx1 - G.cx0, height: H, rx: 4 }, svg), { fill });
-    const lv = Math.max(0, Math.min(1, sb.e / smax)) * H;
-    st(el('rect', { x: G.cx0, y: y1 - lv, width: G.cx1 - G.cx0, height: lv, rx: 4 }, svg), { fill: 'var(--water)' });
+    const H = y1 - y0, sb = periodStore(v, z), cap = v.cap[z] || 1;
+    st(el('rect', { x: G.cx0, y: y0, width: G.cx1 - G.cx0, height: H, rx: Math.min(4, H / 2) }, svg), { fill });
+    const lv = Math.max(0, Math.min(1, sb.e / cap)) * H;
+    st(el('rect', { x: G.cx0, y: y1 - lv, width: G.cx1 - G.cx0, height: lv, rx: Math.min(4, lv / 2) }, svg), { fill: 'var(--water)' });
     st(el('line', { x1: G.cx0, x2: G.cx1, y1: y1 - lv, y2: y1 - lv, 'stroke-width': 2 }, svg), { stroke: 'var(--water-line)' });
-    const lb = Math.max(0, Math.min(1, sb.b / smax)) * H;
+    const lb = Math.max(0, Math.min(1, sb.b / cap)) * H;
     st(el('line', { x1: G.cx0, x2: G.cx1, y1: y1 - lb, y2: y1 - lb, 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg), { stroke: 'var(--text-secondary)' });
-    const tx = 338, vx = G.cx1 - 8;
-    el('text', { x: tx, y: y0 + 22, class: 'zone-t' }, svg, title);
-    el('text', { x: tx, y: y0 + 40, class: 'lbl' }, svg, S.year ? 'storage, end of year' : 'storage, end');
-    el('text', { x: vx, y: y0 + 40, class: 'val', 'text-anchor': 'end' }, svg, fmtU(sb.e));
-    el('text', { x: tx, y: y0 + 56, class: 'lbl' }, svg, 'ΔS');
-    el('text', { x: vx, y: y0 + 56, class: 'val', 'text-anchor': 'end' }, svg, (sb.e - sb.b >= 0 ? '+' : '') + fmtU(sb.e - sb.b));
-    const r = periodRes(v, `zone${z}`), tol = v.tol * (S.year ? ND : 1), ok = Math.abs(r) <= tol;
-    const t = el('text', { x: tx, y: y0 + 74, class: 'lbl' }, svg);
-    const ic = el('tspan', { 'font-weight': 700 }, t, ok ? '✓ ' : '✗ ');
-    ic.style.fill = ok ? 'var(--good)' : 'var(--critical)';
-    el('tspan', {}, t, `${ok ? 'closes' : 'does not close'} · rest ${fmtRes(r)}`);
-    el('title', {}, t, `Residual = inputs − outputs − ΔS = ${r} ${U}`);
-    el('text', { x: G.cx0 + 6, y: y1 - 6, class: 'lbl' }, svg, `scale: max ${fmt(smax)} ${U}`);
+    // dimension bracket showing the capacity
+    for (const y of [y0, y1]) st(el('line', { x1: brX - 4, x2: G.cx0, y1: y, y2: y, 'stroke-width': 1, 'stroke-dasharray': '2 3' }, svg), { stroke: 'var(--axis)' });
+    st(el('line', { x1: brX, x2: brX, y1: y0, y2: y1, 'stroke-width': 1.5 }, svg), { stroke: 'var(--text-secondary)' });
+    // text panel, centred on the zone but never overlapping the previous panel
+    const top = Math.max((y0 + y1) / 2 - nLines * lh / 2, nextTop);
+    nextTop = top + nLines * lh + 12;
+    const line = (i, txt, cls) => el('text', { x: panelX, y: top + 11 + i * lh, 'text-anchor': 'end', class: cls }, svg, txt);
+    line(0, title, 'zone-t');
+    line(1, `capacity ${fmtU(cap)}`, 'lbl');
+    line(2, `${fmtU(sb.e)} · ${Math.round(100 * sb.e / cap)}% full`, 'val');
+    line(3, `ΔS ${sb.e - sb.b >= 0 ? '+' : ''}${fmtU(sb.e - sb.b)}`, 'lbl');
   };
   zone(1, G.surf, G.z1b, 'var(--soil1)', 'Zone 1 · root zone');
   zone(2, G.z2t, G.z2b, 'var(--soil2)', 'Zone 2 · groundwater');

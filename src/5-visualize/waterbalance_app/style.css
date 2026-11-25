@@ -160,8 +160,8 @@ table.dt td.l { text-align: left; }
 .checks .d { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 details summary { cursor: pointer; display: flex; gap: 12px; align-items: center; }
 
-#concept .lbl { fill: var(--text-secondary); font-size: 11px; }
-#concept .val { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
-#concept .zone-t { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
+#concept .lbl { fill: var(--text-secondary); font-size: 12px; }
+#concept .val { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
+#concept .zone-t { fill: var(--text-primary); font-size: 14px; font-weight: 600; }
 #concept .flux:hover { filter: brightness(1.15); cursor: help; }
 #concept .zero { stroke: var(--muted); stroke-dasharray: 3 3; }
