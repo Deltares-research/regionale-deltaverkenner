@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Water balance inspector - regionale deltaverkenner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="topbar">
+    <div class="brand">
+      <h1>Water balance inspector</h1>
+      <span class="sub" id="dataset-meta"></span>
+    </div>
+    <label class="ctl">Dataset
+      <select id="dataset"></select>
+    </label>
+    <div class="seg" role="radiogroup" aria-label="Units">
+      <button data-unit="mm" class="on" role="radio" aria-checked="true">mm</button>
+      <button data-unit="m3" role="radio" aria-checked="false">m³</button>
+    </div>
+    <div id="global-status" class="status-pill" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="inspect" class="on">Inspect profile</button>
+    <button role="tab" data-tab="closure">Closure check</button>
+    <button role="tab" data-tab="compare">Compare profiles</button>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <h2>Filter</h2>
+      <label class="ctl">Soil type <select id="f-bodemtype"></select></label>
+      <label class="ctl">Land use <select id="f-landgebruik"></select></label>
+      <label class="ctl">Management <select id="f-beheer"></select></label>
+      <h2>Profile <span class="muted" id="n-profiles"></span></h2>
+      <ul id="profile-list" class="plist" role="listbox" aria-label="Profiles"></ul>
+    </aside>
+
+    <main>
+      <!-- ============ INSPECT ============ -->
+      <section id="tab-inspect" class="tab on">
+        <div class="title-row">
+          <div>
+            <h2 id="profile-title"></h2>
+            <div class="muted" id="profile-sub"></div>
+          </div>
+        </div>
+
+        <div class="timebar card">
+          <button id="play" class="btn" aria-label="Play">▶</button>
+          <input id="dekade" type="range" min="1" max="36" value="19" aria-label="Dekade">
+          <span id="dekade-label" class="dek-label"></span>
+          <label class="chk"><input type="checkbox" id="year-mode"> Whole year</label>
+        </div>
+
+        <div class="grid-2 wide-left">
+          <div class="card">
+            <div class="card-h">
+              <h3>Conceptual soil water balance</h3>
+              <span class="muted" id="concept-note"></span>
+            </div>
+            <div id="concept"></div>
+            <div class="muted small">Arrow width scales with the flux size (reference: largest flux of this profile in the
+              chosen period). Water level in each zone scales with the largest storage of that zone in the year. Dashed
+              line = storage at the start of the period.</div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>Balance for <span id="bal-period"></span></h3></div>
+            <div id="balance-table"></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Storage zone 1 (root zone)</h3><span class="muted unit-lbl"></span></div><div class="chart" id="ch-s1"></div></div>
+          <div class="card"><div class="card-h"><h3>Storage zone 2 (groundwater zone)</h3><span class="muted unit-lbl"></span></div><div class="chart" id="ch-s2"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Zone 1 fluxes per dekade: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z1"></div><div class="chart" id="ch-z1"></div></div>
+        <div class="card"><div class="card-h"><h3>Zone 2 fluxes per dekade: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z2"></div><div class="chart" id="ch-z2"></div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Evapotranspiration</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-et"></div><div class="chart" id="ch-et"></div></div>
+          <div class="card"><div class="card-h"><h3>Moisture stress factor ks (1 = no stress)</h3><span class="muted">-</span></div><div class="chart" id="ch-ks"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Closure residual per dekade (inputs − outputs − ΔS)</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-res"></div><div class="chart" id="ch-res"></div>
+          <div class="muted small" id="res-note"></div></div>
+
+        <details class="card">
+          <summary><h3 class="inline">Data table (all dekaden)</h3> <button class="btn small" id="csv">Download CSV</button></summary>
+          <div id="data-table" class="scroll-x"></div>
+        </details>
+      </section>
+
+      <!-- ============ CLOSURE ============ -->
+      <section id="tab-closure" class="tab">
+        <div class="card">
+          <h3>Checks run on export (Python, full precision)</h3>
+          <ul id="export-checks" class="checks"></ul>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Annual balance per profile, recomputed in the browser</h3><span class="muted unit-lbl"></span></div>
+          <p class="muted small">Zone 1: neerslag + beregening + doorspoeling + capillaire opstijging − ETa − percolatie − bypass − ΔS₁.
+            Zone 2: percolatie + kwel − |wegzijging| − capillaire opstijging − overstort₂ − ΔS₂.
+            Max |rest| is the largest residual of any single dekade. Click a row to inspect.</p>
+          <div id="closure-table" class="scroll-x"></div>
+        </div>
+      </section>
+
+      <!-- ============ COMPARE ============ -->
+      <section id="tab-compare" class="tab">
+        <div class="card">
+          <div class="card-h">
+            <h3>Annual total per profile</h3>
+            <label class="ctl inline">Quantity <select id="cmp-var"></select></label>
+          </div>
+          <p class="muted small">Profiles in the current filter, sorted by value. Click a bar to inspect that profile.</p>
+          <div id="ch-compare"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

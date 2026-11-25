@@ -1,0 +1,706 @@
+'use strict';
+/* Water balance inspector - static app, no dependencies.
+   Data: JSON written by src/4-analyze/waterbalance.py (one file per model output + index.json). */
+
+const DATA_DIR = new URLSearchParams(location.search).get('data') || '../../../data/5-visualization/waterbalance/';
+const ND = 36;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ROMAN = ['I', 'II', 'III'];
+const dekLabel = d => `${MONTHS[Math.floor((d - 1) / 3)]} ${ROMAN[(d - 1) % 3]}`;
+const AGG = '__agg__';
+
+/* flux catalogue - label (English) + original column name. Colours are CSS vars --c-<key>. */
+const FLUX = {
+  neerslag: { label: 'Precipitation' },
+  aanvoer_opp: { label: 'Irrigation from surface water', short: 'Irrigation (sw)' },
+  aanvoer_gw: { label: 'Irrigation from groundwater', short: 'Irrigation (gw)', note: 'External source: not withdrawn from zone 2.' },
+  doorspoeling: { label: 'Salt flushing supply', short: 'Flushing' },
+  capillaire_opstijging: { label: 'Capillary rise', short: 'Capillary rise' },
+  eta: { label: 'Actual evapotranspiration', short: 'ETa' },
+  percolatie: { label: 'Percolation' },
+  afvoer_spoeling_bypass: { label: 'Flushing bypass outflow', short: 'Bypass' },
+  kwel: { label: 'Upward seepage (kwel)', short: 'Kwel' },
+  wegzijging: { label: 'Downward seepage (wegzijging)', short: 'Wegzijging', neg: true },
+  overstort2: { label: 'Overflow zone 2 (overstort)', short: 'Overflow' },
+};
+const Z1_IN = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'capillaire_opstijging'];
+const Z1_OUT = ['eta', 'percolatie', 'afvoer_spoeling_bypass'];
+const Z2_IN = ['percolatie', 'kwel'];
+const Z2_OUT = ['capillaire_opstijging', 'overstort2', 'wegzijging'];
+const col = k => `var(--c-${k})`;
+const fname = k => FLUX[k]?.label ?? k;
+
+const S = {
+  index: [], data: null, unit: 'mm', sel: AGG, dek: 19, year: false, tab: 'inspect', timer: null,
+  filters: { bodemtype: '', landgebruik: '', beheer: '' }, cmpVar: 'eta', sort: null, view: null,
+};
+const $ = id => document.getElementById(id);
+
+/* ------------------------------------------------------------------ data */
+async function init() {
+  try {
+    S.index = await (await fetch(DATA_DIR + 'index.json')).json();
+  } catch (e) {
+    document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
+      <code>${DATA_DIR}index.json</code>. Run <code>python src/5-visualize/waterbalance_app/serve.py</code>
+      from the repository root (it exports the model output and serves this page).</p></div>`;
+    return;
+  }
+  const ds = $('dataset');
+  ds.innerHTML = S.index.map((d, i) => `<option value="${i}">${d.label}</option>`).join('');
+  ds.onchange = () => loadDataset(+ds.value);
+  wireControls();
+  const h = location.hash.slice(1);
+  if (['inspect', 'closure', 'compare'].includes(h)) setTab(h);
+  await loadDataset(0);
+}
+
+async function loadDataset(i) {
+  S.data = await (await fetch(DATA_DIR + S.index[i].file)).json();
+  const m = S.data.meta;
+  $('dataset-meta').textContent = `${S.data.source} · ${m['Regio'] ?? ''} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`;
+  for (const f of ['bodemtype', 'landgebruik', 'beheer']) {
+    const vals = [...new Set(S.data.profiles.map(p => p[f]))].sort();
+    $('f-' + f).innerHTML = `<option value="">All</option>` + vals.map(v => `<option>${esc(v)}</option>`).join('');
+    S.filters[f] = '';
+  }
+  S.sel = AGG;
+  renderAll();
+}
+
+const filtered = () => S.data.profiles.filter(p =>
+  Object.entries(S.filters).every(([k, v]) => !v || p[k] === v));
+
+/** Aggregate profiles: area-weighted mean (mm) or sum (m3). ks always area-weighted. */
+function buildView(profs, unit) {
+  const A = profs.reduce((s, p) => s + p.area_m2, 0);
+  const v = { area: A, n: profs.length, unit, s: {}, resExport: { zone1: [], zone2: [] } };
+  const keys = Object.keys(profs[0].series);
+  const acc = (get) => {
+    const out = new Array(ND).fill(0);
+    for (const p of profs) { const a = get(p); for (let i = 0; i < ND; i++) out[i] += a[i] * p.area_m2; }
+    return out;
+  };
+  const scale = (arr, isKs) => arr.map(x => (isKs || unit === 'mm') ? x / A : x / 1000);
+  for (const k of keys) v.s[k] = scale(acc(p => p.series[k]), k === 'ks');
+  for (const z of ['zone1', 'zone2']) v.resExport[z] = scale(acc(p => p.residual_mm[z]));
+  // ETa = Epot·Kc·ks − tekort_vocht (checked on export), so the ET gap Epot·Kc − ETa splits into
+  // a moisture-stress reduction Epot·Kc·(1 − ks) and tekort_vocht (zone 1 storage exhausted).
+  // Written as a linear combination so it aggregates correctly over profiles.
+  v.s.reductie_ks = v.s.epot_x_kc.map((x, i) => x - v.s.eta[i] - v.s.tekort_vocht[i]);
+  v.s.aanvoer_ow = v.s.aanvoer_opp.map((x, i) => x + v.s.doorspoeling[i]);
+  // independent closure computation from the exported values
+  const s = v.s;
+  v.res = { zone1: [], zone2: [] };
+  for (let i = 0; i < ND; i++) {
+    v.res.zone1[i] = s.neerslag[i] + s.beregening[i] + s.doorspoeling[i] + s.capillaire_opstijging[i]
+      - s.eta[i] - s.percolatie[i] - s.afvoer_spoeling_bypass[i] - (s.voorraad1_einde[i] - s.voorraad1_begin[i]);
+    v.res.zone2[i] = s.percolatie[i] + s.kwel[i] + s.wegzijging[i] - s.capillaire_opstijging[i]
+      - s.overstort2[i] - (s.voorraad2_einde[i] - s.voorraad2_begin[i]);
+  }
+  // tolerance per dekade in the current unit (JSON is rounded to 1e-9 mm, so 1e-6 is ample)
+  v.tol = S.data.tolerance_mm * (unit === 'mm' ? 1 : A / 1000);
+  return v;
+}
+
+/* value of a flux (positive magnitude) / storage for the current period */
+const fluxAt = (v, k, i) => (FLUX[k]?.neg ? -1 : 1) * v.s[k][i];
+const sum = a => a.reduce((x, y) => x + y, 0);
+function periodVal(v, k) { return S.year ? sum(v.s[k].map((_, i) => fluxAt(v, k, i))) : fluxAt(v, k, S.dek - 1); }
+function periodStore(v, z) {
+  const b = v.s[`voorraad${z}_begin`], e = v.s[`voorraad${z}_einde`];
+  return S.year ? { b: b[0], e: e[ND - 1] } : { b: b[S.dek - 1], e: e[S.dek - 1] };
+}
+const periodRes = (v, z) => S.year ? sum(v.res[z]) : v.res[z][S.dek - 1];
+const active = (v, k) => v.s[k].some(x => Math.abs(x) > 1e-12);
+
+/* ------------------------------------------------------------- formatting */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const unitLbl = () => S.unit === 'mm' ? 'mm' : 'm³';
+function fmt(x, unit = S.unit) {
+  if (!Number.isFinite(x)) return '–';
+  const a = Math.abs(x);
+  if (unit === 'mm') return (a >= 1000 ? x.toFixed(0) : a >= 100 ? x.toFixed(1) : x.toFixed(2)).replace(/^-(0\.0+)$/, '$1');
+  if (a >= 1e6) return (x / 1e6).toFixed(2) + 'M';
+  if (a >= 1e3) return (x / 1e3).toFixed(1) + 'k';
+  return x.toFixed(0);
+}
+const fmtU = x => `${fmt(x)} ${unitLbl()}`;
+function fmtRes(x) {
+  if (x === 0) return '0';
+  const a = Math.abs(x);
+  return a < 1e-3 ? x.toExponential(1) : x.toPrecision(3);
+}
+function axisFmt(t) {
+  const a = Math.abs(t);
+  if (a === 0) return '0';
+  if (a < 1e-3) return t.toExponential(0);
+  if (a >= 1e6) return +(t / 1e6).toPrecision(3) + 'M';
+  if (a >= 1e4) return +(t / 1e3).toPrecision(3) + 'K';
+  return String(+t.toPrecision(6));
+}
+
+/* ------------------------------------------------------------- svg helpers */
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs = {}, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function niceScale(lo, hi, n = 5) {
+  if (lo === hi) { const d = Math.abs(lo) || 1; lo -= d * 0.5; hi += d * 0.5; }
+  const raw = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(raw)), r = raw / mag;
+  const step = (r >= 7.5 ? 10 : r >= 3.5 ? 5 : r >= 1.5 ? 2 : 1) * mag;
+  const min = Math.floor(lo / step + 1e-9) * step, max = Math.ceil(hi / step - 1e-9) * step;
+  const ticks = [];
+  for (let t = min; t <= max + step * 1e-6; t += step) ticks.push(+t.toPrecision(12));
+  return { min, max, ticks };
+}
+function barPath(x, y, w, h, round) {
+  const r = Math.min(4, h, w / 2);
+  if (round === 'top') return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  if (round === 'bottom') return `M${x},${y}H${x + w}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x + r}Q${x},${y + h} ${x},${y + h - r}Z`;
+  return `M${x},${y}h${w}v${h}h${-w}Z`;
+}
+
+/* tooltip */
+const tip = $('tooltip');
+function showTip(html, ev) {
+  tip.innerHTML = html; tip.classList.add('show');
+  const r = tip.getBoundingClientRect(), p = 14;
+  let x = ev.clientX + p, y = ev.clientY + p;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - p;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - p;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+const hideTip = () => tip.classList.remove('show');
+const swatch = (c, kind = 'sw') => `<span class="${kind}" style="${kind === 'ln' || kind === 'ln dash' ? 'border-color' : 'background'}:${c}"></span>`;
+
+function legend(id, items, inactive = []) {
+  $(id).innerHTML = items.map(it => `<span class="k">${swatch(it.color, it.kind || 'sw')}${esc(it.label)}</span>`).join('')
+    + (inactive.length ? `<span class="k muted">Zero in this selection: ${inactive.map(fname).join(', ')}</span>` : '');
+}
+
+/**
+ * Time chart over 36 dekaden. cfg: {pos, neg: [{label,color,values}] stacked bars,
+ * lines: [{label,color,values,dash}], dots: [{label,color,values}], domain, yfmt, height, zero, tipFmt}
+ */
+function timeChart(host, cfg) {
+  host.innerHTML = '';
+  const W = Math.max(360, host.clientWidth || 600), H = cfg.height || 220;
+  const m = { l: 56, r: 12, t: 10, b: 24 };
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': cfg.aria || '' }, host);
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, bw = iw / ND;
+  const X = i => m.l + i * bw, XC = i => m.l + (i + 0.5) * bw;
+  const pos = cfg.pos || [], neg = cfg.neg || [], lines = cfg.lines || [], dots = cfg.dots || [];
+  let lo = Infinity, hi = -Infinity;
+  const upd = x => { if (Number.isFinite(x)) { lo = Math.min(lo, x); hi = Math.max(hi, x); } };
+  if (pos.length || neg.length || cfg.zero) upd(0);
+  if (pos.length || neg.length) for (let i = 0; i < ND; i++) {
+    upd(sum(pos.map(q => Math.max(0, q.values[i]))));
+    upd(-sum(neg.map(q => Math.max(0, q.values[i]))));
+  }
+  lines.forEach(s => s.values.forEach(upd)); dots.forEach(s => s.values.forEach(upd));
+  if (cfg.domain) [lo, hi] = cfg.domain;
+  const sc = niceScale(lo, hi, cfg.nticks || 5);
+  const Y = x => m.t + ih - (x - sc.min) / (sc.max - sc.min) * ih;
+  const yf = cfg.yfmt || axisFmt;
+
+  const g = el('g', { class: 'grid' }, svg), tk = el('g', { class: 'tick' }, svg);
+  for (const t of sc.ticks) {
+    el('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }, g);
+    el('text', { x: m.l - 6, y: Y(t) + 3.5, 'text-anchor': 'end' }, tk, yf(t));
+  }
+  if (!S.year) el('rect', { class: 'cur-band', x: X(S.dek - 1), y: m.t, width: bw, height: ih }, svg);
+
+  // stacked bars with 2px surface gaps and rounded outer ends
+  const barW = Math.min(24, Math.max(1, bw - 2)), off = (bw - barW) / 2;
+  const stack = (series, dir) => {
+    for (let i = 0; i < ND; i++) {
+      const segs = series.map(s => ({ s, v: Math.max(0, s.values[i]) })).filter(o => o.v > 0);
+      let cum = 0;
+      segs.forEach((o, j) => {
+        let p0 = Y(dir * cum), p1 = Y(dir * (cum + o.v));
+        cum += o.v;
+        if (j > 0) p0 += dir > 0 ? -2 : 2;
+        const h = dir > 0 ? p0 - p1 : p1 - p0;
+        if (h <= 0.4) return;
+        const last = j === segs.length - 1;
+        el('path', { d: barPath(X(i) + off, dir > 0 ? p1 : p0, barW, h, last ? (dir > 0 ? 'top' : 'bottom') : null) }, svg).style.fill = o.s.color;
+      });
+    }
+  };
+  stack(pos, 1); stack(neg, -1);
+  if (sc.min <= 0 && sc.max >= 0) el('line', { class: 'base', x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0) }, svg);
+
+  for (const s of lines) {
+    const d = s.values.map((x, i) => `${i ? 'L' : 'M'}${XC(i)},${Y(x)}`).join('');
+    const p = el('path', { d, fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    p.style.stroke = s.color;
+    if (s.dash) p.setAttribute('stroke-dasharray', '5 4');
+    if (!S.year && !s.dash) {
+      const c = el('circle', { cx: XC(S.dek - 1), cy: Y(s.values[S.dek - 1]), r: 4, 'stroke-width': 2 }, svg);
+      c.style.fill = s.color; c.style.stroke = 'var(--surface-1)';
+    }
+  }
+  for (const s of dots) s.values.forEach((x, i) => {
+    const c = el('circle', { cx: XC(i), cy: Y(x), r: 4, 'stroke-width': 2 }, svg);
+    c.style.fill = s.color; c.style.stroke = 'var(--surface-1)';
+  });
+
+  // x axis: month labels centred on their three dekaden
+  const xa = el('g', { class: 'tick' }, svg);
+  MONTHS.forEach((mo, k) => {
+    if (W < 560 && k % 2) return;
+    el('text', { x: XC(k * 3 + 1), y: H - 6, 'text-anchor': 'middle' }, xa, mo);
+  });
+
+  // hover layer: crosshair + tooltip; click selects the dekade
+  const hl = el('line', { class: 'hover-line', y1: m.t, y2: m.t + ih, visibility: 'hidden' }, svg);
+  const ov = el('g', {}, svg);
+  const tf = cfg.tipFmt || fmtU;
+  for (let i = 0; i < ND; i++) {
+    const r = el('rect', { x: X(i), y: m.t, width: bw, height: ih, fill: 'transparent', style: 'cursor:pointer' }, ov);
+    r.addEventListener('mousemove', ev => {
+      hl.setAttribute('x1', XC(i)); hl.setAttribute('x2', XC(i)); hl.setAttribute('visibility', 'visible');
+      const row = (s, sign = '', kind = 'sw') => `<tr><td>${swatch(s.color, kind)}</td><td>${esc(s.label)}</td><td class="v">${sign}${tf(s.values[i])}</td></tr>`;
+      let h = `<div class="tt-h">${dekLabel(i + 1)} <span class="muted">(dekade ${i + 1})</span></div><table>`;
+      h += pos.map(s => row(s, '+')).join('') + neg.map(s => row(s, '−')).join('');
+      h += lines.map(s => row(s, '', s.dash ? 'ln dash' : 'ln')).join('') + dots.map(s => row(s, '', 'dot')).join('');
+      h += (cfg.tipExtra ? cfg.tipExtra(i) : '') + '</table><div class="muted small">Click to show this dekade in the diagram</div>';
+      showTip(h, ev);
+    });
+    r.addEventListener('mouseleave', () => { hl.setAttribute('visibility', 'hidden'); hideTip(); });
+    r.addEventListener('click', () => { S.year = false; $('year-mode').checked = false; setDek(i + 1); });
+  }
+}
+
+/* -------------------------------------------------------- conceptual figure */
+function bez(p0, p1, p2, p3, n = 24) {
+  const out = [];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n, u = 1 - t;
+    out.push([u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
+      u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1]]);
+  }
+  return out;
+}
+// geometry (viewBox 700 x 560)
+const G = { cx0: 140, cx1: 480, surf: 125, z1b: 270, z2t: 320, z2b: 450, aq0: 470, aq1: 552, sw0: 560, sw1: 690 };
+const ARROWS = [
+  { k: 'neerslag', pts: [[235, 14], [235, G.surf - 2]], lab: [225, 44, 'end'] },
+  { k: 'eta', pts: [[305, G.surf - 2], [305, 14]], lab: [317, 44, 'start'], ghost: 'epot_x_kc' },
+  { k: 'aanvoer_gw', pts: [[100, G.aq0 + 20], [100, 80], ...bez([100, 80], [100, 30], [175, 35], [178, G.surf - 2]).slice(1)], lab: [92, 300, 'end'], pipe: true },
+  { k: 'aanvoer_opp', pts: bez([600, 175], [600, 70], [415, 60], [405, G.surf - 2]), lab: [392, 96, 'end'] },
+  { k: 'doorspoeling', pts: bez([655, 175], [655, 25], [465, 25], [455, G.surf - 2]), lab: [560, 22, 'middle'] },
+  { k: 'percolatie', pts: [[235, G.z1b + 2], [235, G.z2t - 2]], lab: [223, 292, 'end'] },
+  { k: 'capillaire_opstijging', pts: [[320, G.z2t - 2], [320, G.z1b + 2]], lab: [332, 292, 'start'] },
+  { k: 'afvoer_spoeling_bypass', pts: [[G.cx1 + 2, 235], [G.sw0 - 2, 235]], lab: [520, 210, 'middle'] },
+  { k: 'overstort2', pts: [[G.cx1 + 2, 390], [G.sw0 - 2, 390]], lab: [520, 365, 'middle'] },
+  { k: 'kwel', pts: [[240, G.aq1 - 4], [240, G.z2b + 2]], lab: [228, 505, 'end'] },
+  { k: 'wegzijging', pts: [[320, G.z2b + 2], [320, G.aq1 - 4]], lab: [332, 505, 'start'] },
+];
+
+function drawConcept(v) {
+  const host = $('concept');
+  host.innerHTML = '';
+  const svg = el('svg', { viewBox: '0 0 700 560', role: 'img', 'aria-label': 'Conceptual two-zone soil water balance' }, host);
+  const U = unitLbl();
+  const per = S.year ? 'year' : `${dekLabel(S.dek)} (dekade ${S.dek})`;
+
+  // reference for arrow widths
+  const keys = ARROWS.map(a => a.k).concat('epot_x_kc');
+  let ref = 0;
+  if (S.year) keys.forEach(k => { ref = Math.max(ref, Math.abs(sum(v.s[k]))); });
+  else keys.forEach(k => v.s[k].forEach(x => { ref = Math.max(ref, Math.abs(x)); }));
+  const width = x => x <= 0 || ref <= 0 ? 0 : 2 + 16 * x / ref;
+
+  // --- landscape
+  const st = (e, s) => { Object.assign(e.style, s); return e; };
+  st(el('rect', { x: G.cx0, y: G.aq0, width: G.sw1 - G.cx0, height: G.aq1 - G.aq0, rx: 6 }, svg), { fill: 'var(--aquifer)' });
+  el('text', { x: G.sw1 - 8, y: G.aq1 - 10, 'text-anchor': 'end', class: 'lbl' }, svg, 'Deep groundwater / regional aquifer');
+  // surface water
+  st(el('rect', { x: G.sw0, y: 150, width: G.sw1 - G.sw0, height: 280, rx: 8 }, svg), { fill: 'var(--water)' });
+  el('text', { x: (G.sw0 + G.sw1) / 2, y: 196, 'text-anchor': 'middle', class: 'zone-t' }, svg, 'Surface water');
+  el('text', { x: (G.sw0 + G.sw1) / 2, y: 211, 'text-anchor': 'middle', class: 'lbl' }, svg, '(boezem)');
+  const swx = (G.sw0 + G.sw1) / 2, ain = periodVal(v, 'aanvoer_ow'), aout = periodVal(v, 'water_afgevoerd');
+  [['water aangevoerd', fmtU(ain), 296], ['water afgevoerd', fmtU(aout), 332], ['net afgevoerd', (aout - ain >= 0 ? '+' : '') + fmtU(aout - ain), 368]]
+    .forEach(([l, val, y]) => {
+      el('text', { x: swx, y, 'text-anchor': 'middle', class: 'lbl' }, svg, l);
+      el('text', { x: swx, y: y + 14, 'text-anchor': 'middle', class: 'val' }, svg, val);
+    });
+
+  // zones
+  const zone = (z, y0, y1, fill, title) => {
+    const H = y1 - y0, sb = periodStore(v, z);
+    const all = v.s[`voorraad${z}_begin`].concat(v.s[`voorraad${z}_einde`]);
+    const smax = Math.max(...all) || 1;
+    st(el('rect', { x: G.cx0, y: y0, width: G.cx1 - G.cx0, height: H, rx: 4 }, svg), { fill });
+    const lv = Math.max(0, Math.min(1, sb.e / smax)) * H;
+    st(el('rect', { x: G.cx0, y: y1 - lv, width: G.cx1 - G.cx0, height: lv, rx: 4 }, svg), { fill: 'var(--water)' });
+    st(el('line', { x1: G.cx0, x2: G.cx1, y1: y1 - lv, y2: y1 - lv, 'stroke-width': 2 }, svg), { stroke: 'var(--water-line)' });
+    const lb = Math.max(0, Math.min(1, sb.b / smax)) * H;
+    st(el('line', { x1: G.cx0, x2: G.cx1, y1: y1 - lb, y2: y1 - lb, 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg), { stroke: 'var(--text-secondary)' });
+    const tx = 338, vx = G.cx1 - 8;
+    el('text', { x: tx, y: y0 + 22, class: 'zone-t' }, svg, title);
+    el('text', { x: tx, y: y0 + 40, class: 'lbl' }, svg, S.year ? 'storage, end of year' : 'storage, end');
+    el('text', { x: vx, y: y0 + 40, class: 'val', 'text-anchor': 'end' }, svg, fmtU(sb.e));
+    el('text', { x: tx, y: y0 + 56, class: 'lbl' }, svg, 'ΔS');
+    el('text', { x: vx, y: y0 + 56, class: 'val', 'text-anchor': 'end' }, svg, (sb.e - sb.b >= 0 ? '+' : '') + fmtU(sb.e - sb.b));
+    const r = periodRes(v, `zone${z}`), tol = v.tol * (S.year ? ND : 1), ok = Math.abs(r) <= tol;
+    const t = el('text', { x: tx, y: y0 + 74, class: 'lbl' }, svg);
+    const ic = el('tspan', { 'font-weight': 700 }, t, ok ? '✓ ' : '✗ ');
+    ic.style.fill = ok ? 'var(--good)' : 'var(--critical)';
+    el('tspan', {}, t, `${ok ? 'closes' : 'does not close'} · rest ${fmtRes(r)}`);
+    el('title', {}, t, `Residual = inputs − outputs − ΔS = ${r} ${U}`);
+    el('text', { x: G.cx0 + 6, y: y1 - 6, class: 'lbl' }, svg, `scale: max ${fmt(smax)} ${U}`);
+  };
+  zone(1, G.surf, G.z1b, 'var(--soil1)', 'Zone 1 · root zone');
+  zone(2, G.z2t, G.z2b, 'var(--soil2)', 'Zone 2 · groundwater');
+  // ground surface + vegetation ticks
+  st(el('line', { x1: G.cx0 - 50, x2: G.sw0, y1: G.surf, y2: G.surf, 'stroke-width': 2 }, svg), { stroke: 'var(--axis)' });
+  for (let x = G.cx0 + 8; x < G.cx1; x += 16) st(el('path', { d: `M${x},${G.surf} l-3,-8 M${x},${G.surf} l0,-10 M${x},${G.surf} l3,-8`, 'stroke-width': 1.2, fill: 'none' }, svg), { stroke: 'var(--c-eta)', opacity: 0.5 });
+
+  // --- arrows
+  for (const a of ARROWS) {
+    const val = periodVal(v, a.k);
+    const w = width(val);
+    const gA = el('g', { class: 'flux' }, svg);
+    const pts = a.pts;
+    if (a.pipe) st(el('path', { d: 'M' + pts.slice(0, 2).map(p => p.join(',')).join('L'), 'stroke-width': w + 8, fill: 'none', 'stroke-linecap': 'round' }, gA), { stroke: 'var(--axis)' });
+    if (a.ghost) {
+      const gv = periodVal(v, a.ghost), gw = width(gv);
+      if (gw > 0) st(el('path', { d: 'M' + pts.map(p => p.join(',')).join('L'), 'stroke-width': gw, fill: 'none', 'stroke-dasharray': '3 3' }, gA), { stroke: col(a.k), opacity: 0.3 });
+    }
+    if (w === 0) {
+      el('path', { d: 'M' + pts.map(p => p.join(',')).join('L'), class: 'zero', fill: 'none', 'stroke-width': 1.2 }, gA);
+    } else {
+      const [px, py] = pts[pts.length - 2], [tx, ty] = pts[pts.length - 1];
+      const len = Math.hypot(tx - px, ty - py) || 1, ux = (tx - px) / len, uy = (ty - py) / len;
+      const L = Math.max(10, w * 1.2 + 6), hw = Math.max(7, w * 0.9 + 4);
+      const body = pts.slice(0, -1).concat([[tx - ux * L * 0.7, ty - uy * L * 0.7]]);
+      st(el('path', { d: 'M' + body.map(p => p.join(',')).join('L'), 'stroke-width': w, fill: 'none', 'stroke-linejoin': 'round' }, gA), { stroke: col(a.k) });
+      const bx = tx - ux * L, by = ty - uy * L;
+      st(el('polygon', { points: `${tx},${ty} ${bx - uy * hw},${by + ux * hw} ${bx + uy * hw},${by - ux * hw}` }, gA), { fill: col(a.k) });
+    }
+    // fat invisible hit target
+    el('path', { d: 'M' + pts.map(p => p.join(',')).join('L'), 'stroke-width': Math.max(w, 6) + 12, stroke: 'transparent', fill: 'none' }, gA);
+    const [lx, ly, an] = a.lab;
+    el('text', { x: lx, y: ly, 'text-anchor': an, class: 'lbl' }, gA, FLUX[a.k].short || FLUX[a.k].label);
+    el('text', { x: lx, y: ly + 15, 'text-anchor': an, class: 'val' }, gA, fmtU(val));
+    if (a.ghost) el('text', { x: lx, y: ly + 30, 'text-anchor': an, class: 'lbl' }, gA, `pot. ${fmtU(periodVal(v, a.ghost))}`);
+    gA.addEventListener('mousemove', ev => showTip(`<div class="tt-h">${esc(FLUX[a.k].label)}</div>
+      <div><span class="muted">column</span> ${a.k}_${S.unit === 'mm' ? 'mm' : 'm3'}</div>
+      <div><span class="muted">${per}</span> <b>${fmtU(val)}</b></div>
+      ${a.ghost ? `<div><span class="muted">potential (Epot×Kc)</span> ${fmtU(periodVal(v, a.ghost))}</div>` : ''}
+      ${FLUX[a.k].note ? `<div class="muted small">${FLUX[a.k].note}</div>` : ''}`, ev));
+    gA.addEventListener('mouseleave', hideTip);
+  }
+  $('concept-note').textContent = per;
+}
+
+/* ------------------------------------------------------------ balance table */
+function balanceTable(v) {
+  const U = unitLbl();
+  const row = (k, sign) => {
+    const x = periodVal(v, k), muted = Math.abs(x) < 1e-12 ? ' class="muted"' : '';
+    return `<tr${muted}><td>${swatch(col(k))}${esc(fname(k))} <span class="muted small">${k}</span></td><td>${sign}${fmt(x)}</td></tr>`;
+  };
+  const zone = (z, ins, outs, title) => {
+    const ti = sum(ins.map(k => periodVal(v, k))), to = sum(outs.map(k => periodVal(v, k)));
+    const sb = periodStore(v, z), ds = sb.e - sb.b, r = periodRes(v, `zone${z}`);
+    const ok = Math.abs(r) <= v.tol * (S.year ? ND : 1);
+    return `<tr class="zone"><td colspan="2">${title}</td></tr>`
+      + ins.map(k => row(k, '+')).join('') + `<tr class="sum"><td>Total in</td><td>${fmt(ti)}</td></tr>`
+      + outs.map(k => row(k, '−')).join('') + `<tr class="sum"><td>Total out</td><td>${fmt(to)}</td></tr>`
+      + `<tr><td>Storage begin → end</td><td>${fmt(sb.b)} → ${fmt(sb.e)}</td></tr>`
+      + `<tr><td>ΔS</td><td>${ds >= 0 ? '+' : ''}${fmt(ds)}</td></tr>`
+      + `<tr class="sum ${ok ? 'ok' : 'bad'}"><td>Residual (in − out − ΔS)</td><td><span class="stat"><span class="ico">${ok ? '✓' : '✗'}</span>${fmtRes(r)}</span></td></tr>`;
+  };
+  // whole profile (zone 1 + zone 2; internal fluxes cancel)
+  const extIn = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'kwel'];
+  const extOut = ['eta', 'afvoer_spoeling_bypass', 'overstort2', 'wegzijging'];
+  const ti = sum(extIn.map(k => periodVal(v, k))), to = sum(extOut.map(k => periodVal(v, k)));
+  const s1 = periodStore(v, 1), s2 = periodStore(v, 2), ds = (s1.e - s1.b) + (s2.e - s2.b);
+  const r = ti - to - ds, ok = Math.abs(r) <= 2 * v.tol * (S.year ? ND : 1);
+  $('balance-table').innerHTML = `<table class="bal"><thead><tr><th>Term</th><th>${U}</th></tr></thead><tbody>`
+    + zone(1, Z1_IN, Z1_OUT, 'Zone 1 · root zone')
+    + zone(2, Z2_IN, Z2_OUT, 'Zone 2 · groundwater zone')
+    + `<tr class="zone"><td colspan="2">Whole profile (zone 1 + 2)</td></tr>
+       <tr><td>External in (P + irrigation + flushing + kwel)</td><td>+${fmt(ti)}</td></tr>
+       <tr><td>External out (ETa + bypass + overflow + wegzijging)</td><td>−${fmt(to)}</td></tr>
+       <tr><td>ΔS zone 1 + zone 2</td><td>${ds >= 0 ? '+' : ''}${fmt(ds)}</td></tr>
+       <tr class="sum ${ok ? 'ok' : 'bad'}"><td>Residual</td><td><span class="stat"><span class="ico">${ok ? '✓' : '✗'}</span>${fmtRes(r)}</span></td></tr>
+       <tr class="zone"><td colspan="2">Evapotranspiration: ETa = Epot·Kc·ks − tekort</td></tr>
+       <tr><td>${swatch(col('eta'))}Potential (Epot × Kc)</td><td>${fmt(periodVal(v, 'epot_x_kc'))}</td></tr>
+       <tr><td>${swatch(col('reductie_ks'))}Reduction by moisture stress (1 − ks)</td><td>−${fmt(periodVal(v, 'reductie_ks'))}</td></tr>
+       <tr><td>${swatch(col('tekort_vocht'))}Storage exhausted <span class="muted small">tekort_vocht</span></td><td>−${fmt(periodVal(v, 'tekort_vocht'))}</td></tr>
+       <tr class="sum"><td>Actual (ETa)</td><td>${fmt(periodVal(v, 'eta'))}</td></tr>
+       <tr class="zone"><td colspan="2">Exchange with surface water</td></tr>
+       <tr><td>${swatch(col('aanvoer_opp'))}Supplied (aanvoer_opp + doorspoeling)</td><td>${fmt(periodVal(v, 'aanvoer_ow'))}</td></tr>
+       <tr><td>${swatch(col('overstort2'))}Discharged <span class="muted small">water_afgevoerd</span></td><td>${fmt(periodVal(v, 'water_afgevoerd'))}</td></tr>
+       <tr class="sum"><td>Net discharge (afgevoerd − aangevoerd)</td><td>${fmt(periodVal(v, 'water_afgevoerd') - periodVal(v, 'aanvoer_ow'))}</td></tr>
+       </tbody></table>`;
+  $('bal-period').textContent = S.year ? 'the whole year' : `${dekLabel(S.dek)} (dekade ${S.dek})`;
+}
+
+/* --------------------------------------------------------------- inspect tab */
+function selectedProfiles() {
+  const f = filtered();
+  if (S.sel === AGG) return f;
+  const p = S.data.profiles.find(q => q.id === S.sel);
+  return p ? [p] : f;
+}
+
+function renderInspect() {
+  const profs = selectedProfiles();
+  if (!profs.length) { $('profile-title').textContent = 'No profiles match the filter'; return; }
+  const v = S.view = buildView(profs, S.unit);
+  const U = unitLbl();
+  document.querySelectorAll('.unit-lbl').forEach(e => { e.textContent = U; });
+  if (S.sel === AGG) {
+    $('profile-title').textContent = `${S.unit === 'mm' ? 'Area-weighted mean' : 'Sum'} of ${v.n} profile${v.n > 1 ? 's' : ''}`;
+    $('profile-sub').textContent = `${Object.values(S.filters).filter(Boolean).join(' · ') || 'All profiles'} · ${(v.area / 1e6).toFixed(2)} km²`;
+  } else {
+    const p = profs[0];
+    $('profile-title').textContent = p.id.replaceAll('|', ' · ');
+    $('profile-sub').textContent = `Soil: ${p.bodemtype} · Land use: ${p.landgebruik} · Management: ${p.beheer} · ${(p.area_m2 / 1e4).toFixed(1)} ha`;
+  }
+  $('dekade-label').textContent = S.year ? 'Whole year (36 dekaden)' : `Dekade ${S.dek} · ${dekLabel(S.dek)}`;
+  $('dekade').disabled = S.year;
+
+  safe('conceptual figure', () => drawConcept(v));
+  safe('balance table', () => balanceTable(v));
+
+  timeChart($('ch-s1'), { lines: [{ label: 'Storage zone 1, end of dekade', color: col('storage'), values: v.s.voorraad1_einde }], height: 180 });
+  timeChart($('ch-s2'), { lines: [{ label: 'Storage zone 2, end of dekade', color: col('storage'), values: v.s.voorraad2_einde }], height: 180 });
+
+  const fluxChart = (id, lg, ins, outs, z) => {
+    const mk = k => ({ key: k, label: fname(k), color: col(k), values: v.s[k].map((_, i) => fluxAt(v, k, i)) });
+    const ai = ins.filter(k => active(v, k)), ao = outs.filter(k => active(v, k));
+    const ds = v.s[`voorraad${z}_einde`].map((e, i) => e - v.s[`voorraad${z}_begin`][i]);
+    const dsS = { label: `ΔS zone ${z}`, color: 'var(--c-ds)', values: ds };
+    legend(lg, [...ai.map(k => ({ label: `+ ${fname(k)}`, color: col(k) })), ...ao.map(k => ({ label: `− ${fname(k)}`, color: col(k) })),
+      { label: dsS.label, color: dsS.color, kind: 'dot' }], [...ins, ...outs].filter(k => !active(v, k)));
+    timeChart($(id), {
+      pos: ai.map(mk), neg: ao.map(mk), dots: [dsS], height: 260,
+      tipExtra: i => `<tr><td></td><td class="muted">residual</td><td class="v">${fmtRes(v.res['zone' + z][i])}</td></tr>`,
+    });
+  };
+  fluxChart('ch-z1', 'lg-z1', Z1_IN, Z1_OUT, 1);
+  fluxChart('ch-z2', 'lg-z2', Z2_IN, Z2_OUT, 2);
+
+  const et = [
+    { label: 'Potential (Epot × Kc)', color: col('eta'), values: v.s.epot_x_kc, dash: true },
+    { label: 'Actual (ETa)', color: col('eta'), values: v.s.eta },
+  ];
+  const rks = { label: 'Reduction by moisture stress, Epot·Kc·(1−ks)', color: 'var(--c-reductie_ks)', values: v.s.reductie_ks };
+  const tek = { label: 'Storage exhausted (tekort_vocht)', color: 'var(--c-tekort_vocht)', values: v.s.tekort_vocht };
+  legend('lg-et', [{ label: et[0].label, color: et[0].color, kind: 'ln dash' }, { label: et[1].label, color: et[1].color, kind: 'ln' },
+    { label: 'Gap Epot·Kc − ETa:', color: 'transparent' }, { label: rks.label, color: rks.color }, { label: tek.label, color: tek.color }]);
+  timeChart($('ch-et'), { lines: et, pos: [rks, tek], height: 200 });
+  timeChart($('ch-ks'), { lines: [{ label: 'ks', color: col('storage'), values: v.s.ks }], domain: [0, 1], height: 200, tipFmt: x => x.toFixed(3) });
+
+  const r1 = { label: 'Zone 1', color: 'var(--c-zone1)', values: v.res.zone1 }, r2 = { label: 'Zone 2', color: 'var(--c-zone2)', values: v.res.zone2 };
+  legend('lg-res', [{ label: 'Zone 1 residual', color: r1.color, kind: 'dot' }, { label: 'Zone 2 residual', color: r2.color, kind: 'dot' }]);
+  const mx = Math.max(...v.res.zone1.map(Math.abs), ...v.res.zone2.map(Math.abs));
+  const dom = Math.max(mx * 1.3, 1e-15);
+  timeChart($('ch-res'), { dots: [r1, r2], domain: [-dom, dom], height: 170, yfmt: t => t === 0 ? '0' : t.toExponential(1), nticks: 4, tipFmt: fmtRes });
+  const mxE = Math.max(...v.resExport.zone1.map(Math.abs), ...v.resExport.zone2.map(Math.abs));
+  const ok = mx <= v.tol;
+  $('res-note').innerHTML = `<span class="stat ${ok ? 'ok' : 'bad'}"><span class="ico">${ok ? '✓' : '✗'}</span>
+    ${ok ? 'Balance closes in every dekade' : 'Balance does NOT close in every dekade'}</span>:
+    max |residual| recomputed in browser ${fmtRes(mx)} ${U} (from values rounded to 1e-9 mm),
+    from the full-precision Python export ${fmtRes(mxE)} ${U}. Tolerance ${fmtRes(v.tol)} ${U} per dekade.
+    The axis is scaled to the residuals themselves, so floating-point noise looks large here.`;
+
+  dataTable(v);
+}
+
+const TABLE_COLS = ['voorraad1_begin', 'voorraad1_einde', 'voorraad2_begin', 'voorraad2_einde', 'neerslag', 'epot_x_kc', 'eta',
+  'beregening', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'capillaire_opstijging', 'percolatie', 'afvoer_spoeling_bypass',
+  'kwel', 'wegzijging', 'overstort2', 'water_afgevoerd', 'reductie_ks', 'tekort_vocht', 'ks'];
+function dataTable(v) {
+  const sfx = c => c === 'ks' ? '' : (S.unit === 'mm' ? '_mm' : '_m3');
+  const head = ['dekade', 'period', ...TABLE_COLS.map(c => c + sfx(c)), 'rest_zone1', 'rest_zone2'];
+  const rows = [];
+  for (let i = 0; i < ND; i++) rows.push([i + 1, dekLabel(i + 1), ...TABLE_COLS.map(c => v.s[c][i]), v.res.zone1[i], v.res.zone2[i]]);
+  S.tableCsv = [head.join(','), ...rows.map(r => r.join(','))].join('\n');
+  $('data-table').innerHTML = `<table class="dt"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>`
+    + rows.map(r => `<tr${!S.year && r[0] === S.dek ? ' style="background:var(--wash)"' : ''} data-d="${r[0]}">${r.map((x, j) => `<td${j === 1 ? ' class="l"' : ''}>${j < 2 ? x : j >= head.length - 2 ? fmtRes(x) : head[j] === 'ks' ? x.toFixed(3) : fmt(x)}</td>`).join('')}</tr>`).join('')
+    + '</tbody></table>';
+  $('data-table').querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => { S.year = false; $('year-mode').checked = false; setDek(+tr.dataset.d); });
+}
+
+/* --------------------------------------------------------------- closure tab */
+function renderClosure() {
+  $('export-checks').innerHTML = S.data.checks.map(c => `<li class="${c.ok ? 'ok' : 'bad'}"><span class="stat"><span class="ico">${c.ok ? '✓' : '✗'}</span>${c.ok ? 'pass' : 'FAIL'}</span><span>${esc(c.name)}</span><span class="d">${esc(c.detail)}</span></li>`).join('');
+  const U = unitLbl();
+  const rows = filtered().map(p => {
+    const v = buildView([p], S.unit);
+    const tot = ks => sum(ks.map(k => sum(v.s[k].map((_, i) => fluxAt(v, k, i)))));
+    const z = (n, ins, outs) => {
+      const i = tot(ins), o = tot(outs), ds = v.s[`voorraad${n}_einde`][ND - 1] - v.s[`voorraad${n}_begin`][0];
+      return [i, o, ds, i - o - ds];
+    };
+    const a = z(1, Z1_IN, Z1_OUT), b = z(2, Z2_IN, Z2_OUT);
+    const mxB = Math.max(...v.res.zone1.map(Math.abs), ...v.res.zone2.map(Math.abs));
+    const mxE = Math.max(...p.residual_mm.zone1.map(Math.abs), ...p.residual_mm.zone2.map(Math.abs));
+    const ok = mxB <= v.tol && mxE <= S.data.tolerance_mm && Math.abs(a[3]) <= v.tol * ND && Math.abs(b[3]) <= v.tol * ND;
+    return { id: p.id, vals: [p.area_m2 / 1e4, ...a, ...b, mxB, mxE], ok };
+  });
+  const heads = ['Area (ha)', 'Z1 in', 'Z1 out', 'ΔS₁', 'rest₁', 'Z2 in', 'Z2 out', 'ΔS₂', 'rest₂', `max |rest| browser (${U})`, 'max |rest| export (mm)'];
+  if (S.sort) rows.sort((x, y) => S.sort.dir * (S.sort.col < 0 ? x.id.localeCompare(y.id) : x.vals[S.sort.col] - y.vals[S.sort.col]));
+  const isRes = j => [4, 8, 9, 10].includes(j);
+  $('closure-table').innerHTML = `<table class="dt"><thead><tr><th data-c="-1">Profile</th>${heads.map((h, j) => `<th data-c="${j}">${h}</th>`).join('')}<th>Closes</th></tr></thead><tbody>`
+    + rows.map(r => `<tr data-id="${esc(r.id)}"><td class="l">${esc(r.id)}</td>${r.vals.map((x, j) => `<td>${j === 0 ? x.toFixed(1) : isRes(j) ? fmtRes(x) : fmt(x)}</td>`).join('')}
+      <td><span class="stat ${r.ok ? 'ok' : 'bad'}"><span class="ico">${r.ok ? '✓' : '✗'}</span>${r.ok ? 'yes' : 'no'}</span></td></tr>`).join('')
+    + '</tbody></table>';
+  $('closure-table').querySelectorAll('th[data-c]').forEach(th => th.onclick = () => {
+    const c = +th.dataset.c;
+    S.sort = { col: c, dir: S.sort?.col === c ? -S.sort.dir : (c < 0 ? 1 : -1) };
+    renderClosure();
+  });
+  $('closure-table').querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => { S.sel = tr.dataset.id; setTab('inspect'); renderAll(); });
+}
+
+/* --------------------------------------------------------------- compare tab */
+const CMP_VARS = ['neerslag', 'eta', 'epot_x_kc', 'reductie_ks', 'tekort_vocht','percolatie', 'capillaire_opstijging', 'beregening', 'aanvoer_opp', 'aanvoer_gw',
+  'kwel', 'wegzijging', 'overstort2', 'water_afgevoerd', 'delta_s1', 'delta_s2'];
+const CMP_LABEL = { epot_x_kc: 'Potential ET (Epot × Kc)', tekort_vocht: 'ET deficit: storage exhausted (tekort_vocht)', reductie_ks: 'ET reduction by moisture stress', beregening: 'Irrigation, total', water_afgevoerd: 'Discharge to surface water', delta_s1: 'ΔS zone 1 over the year', delta_s2: 'ΔS zone 2 over the year' };
+function renderCompare() {
+  const sel = $('cmp-var');
+  if (!sel.options.length) {
+    sel.innerHTML = CMP_VARS.map(k => `<option value="${k}">${esc(CMP_LABEL[k] || fname(k))}</option>`).join('');
+    sel.value = S.cmpVar;
+    sel.onchange = () => { S.cmpVar = sel.value; renderCompare(); };
+  }
+  const k = S.cmpVar;
+  const rows = filtered().map(p => {
+    const v = buildView([p], S.unit);
+    let x;
+    if (k === 'delta_s1' || k === 'delta_s2') { const z = k.slice(-1); x = v.s[`voorraad${z}_einde`][ND - 1] - v.s[`voorraad${z}_begin`][0]; }
+    else x = sum(v.s[k].map((_, i) => fluxAt(v, k, i)));
+    return { id: p.id, x };
+  }).sort((a, b) => b.x - a.x);
+  const host = $('ch-compare');
+  host.innerHTML = '';
+  if (!rows.length) return;
+  const W = Math.max(480, host.clientWidth), rowH = 20, m = { l: 300, r: 70, t: 22, b: 8 };
+  const H = m.t + m.b + rows.length * rowH;
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}` }, host);
+  const lo = Math.min(0, ...rows.map(r => r.x)), hi = Math.max(0, ...rows.map(r => r.x));
+  const sc = niceScale(lo, hi, 5), X = x => m.l + (x - sc.min) / (sc.max - sc.min) * (W - m.l - m.r);
+  const g = el('g', { class: 'grid' }, svg), tk = el('g', { class: 'tick' }, svg);
+  sc.ticks.forEach(t => { el('line', { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b }, g); el('text', { x: X(t), y: 12, 'text-anchor': 'middle' }, tk, axisFmt(t)); });
+  const color = ['delta_s1', 'delta_s2'].includes(k) ? col('storage')
+    : { beregening: col('aanvoer_opp'), water_afgevoerd: col('overstort2'), epot_x_kc: col('eta') }[k] || col(k);
+  rows.forEach((r, i) => {
+    const y = m.t + i * rowH, bh = 12, x0 = X(0), x1 = X(r.x);
+    const isSel = r.id === S.sel;
+    el('text', { x: m.l - 8, y: y + rowH / 2 + 4, 'text-anchor': 'end', 'font-weight': isSel ? 700 : 400 }, svg, r.id.replaceAll('|', ' · '));
+    const w = Math.abs(x1 - x0);
+    if (w > 0.3) el('path', { d: barPath(Math.min(x0, x1), y + (rowH - bh) / 2, w, bh, null) }, svg).style.fill = color;
+    el('text', { x: r.x >= 0 ? x1 + 6 : x1 - 6, y: y + rowH / 2 + 4, 'text-anchor': r.x >= 0 ? 'start' : 'end' }, svg, fmt(r.x));
+    const hit = el('rect', { x: 0, y, width: W, height: rowH, fill: 'transparent', style: 'cursor:pointer' }, svg);
+    hit.addEventListener('mousemove', ev => showTip(`<div class="tt-h">${esc(r.id)}</div>${esc(sel.selectedOptions[0].text)}: <b>${fmtU(r.x)}</b>`, ev));
+    hit.addEventListener('mouseleave', hideTip);
+    hit.addEventListener('click', () => { S.sel = r.id; setTab('inspect'); renderAll(); });
+  });
+  if (sc.min < 0) el('line', { class: 'base', x1: X(0), x2: X(0), y1: m.t, y2: H - m.b }, svg);
+}
+
+/* ------------------------------------------------------------------ sidebar */
+function renderSidebar() {
+  const f = filtered();
+  if (S.sel !== AGG && !f.some(p => p.id === S.sel)) S.sel = AGG;
+  $('n-profiles').textContent = `(${f.length})`;
+  const okP = p => Math.max(...p.residual_mm.zone1.map(Math.abs), ...p.residual_mm.zone2.map(Math.abs)) <= S.data.tolerance_mm;
+  const allOk = f.every(okP);
+  const item = (id, name, area, ok, cls = '') => `<li class="${cls}${S.sel === id ? ' sel' : ''}" data-id="${esc(id)}" role="option" aria-selected="${S.sel === id}">
+    <span class="stat ${ok ? 'ok' : 'bad'}" title="${ok ? 'balance closes' : 'balance does not close'}"><span class="ico">${ok ? '✓' : '✗'}</span></span>
+    <span>${esc(name)}</span><span class="a">${area}</span></li>`;
+  const km2 = a => a >= 1e6 ? (a / 1e6).toFixed(1) + ' km²' : (a / 1e4).toFixed(1) + ' ha';
+  $('profile-list').innerHTML = item(AGG, S.unit === 'mm' ? 'All in filter (area-weighted)' : 'All in filter (sum)', km2(sum(f.map(p => p.area_m2))), allOk, 'agg')
+    + f.map(p => item(p.id, `${p.landgebruik} · ${p.beheer}${S.filters.bodemtype ? '' : ' · ' + p.bodemtype}`, km2(p.area_m2), okP(p))).join('');
+  $('profile-list').querySelectorAll('li').forEach(li => li.onclick = () => { S.sel = li.dataset.id; renderAll(); });
+
+  const all = S.data.profiles, nOk = all.filter(okP).length;
+  const mx = Math.max(...all.flatMap(p => [...p.residual_mm.zone1, ...p.residual_mm.zone2].map(Math.abs)));
+  const good = nOk === all.length && S.data.checks.every(c => c.ok);
+  const gs = $('global-status');
+  gs.className = 'status-pill ' + (good ? 'ok' : 'bad');
+  gs.innerHTML = `<span class="ico">${good ? '✓' : '✗'}</span> ${nOk}/${all.length} profiles close · max |rest| ${fmtRes(mx)} mm`;
+  gs.title = 'Per-dekade water balance closure of zone 1 and zone 2, full-precision export';
+}
+
+/* ----------------------------------------------------------------- controls */
+function renderAll() {
+  safe('sidebar', renderSidebar);
+  if (S.tab === 'inspect') safe('inspect', renderInspect);
+  if (S.tab === 'closure') safe('closure', renderClosure);
+  if (S.tab === 'compare') safe('compare', renderCompare);
+}
+function setDek(d) {
+  S.dek = d;
+  $('dekade').value = d;
+  safe('inspect', renderInspect);
+}
+/* make runtime errors visible instead of silently freezing part of the page */
+function showError(msg) {
+  let b = $('err-banner');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'err-banner';
+    b.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:99;max-width:520px;padding:10px 14px;border-radius:8px;background:#d03b3b;color:#fff;font:13px system-ui;white-space:pre-wrap';
+    b.onclick = () => b.remove();
+    document.body.appendChild(b);
+  }
+  b.textContent = '✗ Error (click to dismiss):\n' + msg;
+}
+addEventListener('error', e => showError(`${e.message}\n${e.filename?.split('/').pop()}:${e.lineno}`));
+addEventListener('unhandledrejection', e => showError(String(e.reason?.stack || e.reason)));
+function safe(name, fn) {
+  try { fn(); } catch (err) { console.error(name, err); showError(`${name}: ${err.message}\n${(err.stack || '').split('\n')[1] || ''}`); }
+}
+function setTab(t) {
+  S.tab = t;
+  history.replaceState(null, '', '#' + t);
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + t));
+}
+function wireControls() {
+  for (const f of ['bodemtype', 'landgebruik', 'beheer']) $('f-' + f).onchange = e => { S.filters[f] = e.target.value; renderAll(); };
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+    S.unit = b.dataset.unit;
+    document.querySelectorAll('.seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
+    renderAll();
+  });
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { setTab(b.dataset.tab); renderAll(); });
+  $('dekade').oninput = e => setDek(+e.target.value);
+  $('year-mode').onchange = e => { S.year = e.target.checked; stop(); renderInspect(); };
+  $('play').onclick = () => S.timer ? stop() : play();
+  $('csv').onclick = e => {
+    e.preventDefault();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([S.tableCsv], { type: 'text/csv' }));
+    a.download = `waterbalance_${(S.sel === AGG ? 'selection' : S.sel).replace(/[^\w-]+/g, '_')}_${S.unit}.csv`;
+    a.click();
+  };
+  document.addEventListener('keydown', e => {
+    if (S.tab !== 'inspect' || S.year || e.target.matches('input,select')) return;
+    if (e.key === 'ArrowRight') setDek(S.dek % ND + 1);
+    if (e.key === 'ArrowLeft') setDek((S.dek + ND - 2) % ND + 1);
+  });
+  let rt;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(renderAll, 150); });
+}
+function play() {
+  S.year = false; $('year-mode').checked = false; $('play').textContent = '❚❚';
+  S.timer = setInterval(() => setDek(S.dek % ND + 1), 700);
+}
+function stop() { clearInterval(S.timer); S.timer = null; $('play').textContent = '▶'; }
+
+init();
