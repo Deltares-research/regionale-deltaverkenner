@@ -31,7 +31,7 @@ const col = k => `var(--c-${k})`;
 const fname = k => FLUX[k]?.label ?? k;
 
 const S = {
-  index: [], data: null, unit: 'mm', sel: AGG, dek: 19, year: false, tab: 'inspect', timer: null,
+  index: [], data: null, unit: 'mm', sel: AGG, dek: 19, year: false, cum: false, tab: 'inspect', timer: null,
   filters: { bodemtype: '', landgebruik: '', beheer: '' }, cmpVar: 'eta', sort: null, view: null,
 };
 const $ = id => document.getElementById(id);
@@ -125,12 +125,24 @@ function buildView(profs, unit) {
 /* value of a flux (positive magnitude) / storage for the current period */
 const fluxAt = (v, k, i) => (FLUX[k]?.neg ? -1 : 1) * v.s[k][i];
 const sum = a => a.reduce((x, y) => x + y, 0);
-function periodVal(v, k) { return S.year ? sum(v.s[k].map((_, i) => fluxAt(v, k, i))) : fluxAt(v, k, S.dek - 1); }
-function periodStore(v, z) {
-  const b = v.s[`voorraad${z}_begin`], e = v.s[`voorraad${z}_einde`];
-  return S.year ? { b: b[0], e: e[ND - 1] } : { b: b[S.dek - 1], e: e[S.dek - 1] };
+/* the period shown in the diagram and balance table, as dekade indices [i0, i1]:
+   one dekade, the whole year, or (cumulative mode) 1 January up to the chosen dekade */
+const period = () => S.year ? [0, ND - 1] : S.cum ? [0, S.dek - 1] : [S.dek - 1, S.dek - 1];
+const nPeriod = () => { const [a, b] = period(); return b - a + 1; };
+function periodLabel(long = false) {
+  if (S.year) return long ? 'the whole year' : 'year';
+  if (S.cum) return S.dek === 1 ? `${dekLabel(1)} (dekade 1)` : `${dekLabel(1)} – ${dekLabel(S.dek)} (dekade 1–${S.dek})`;
+  return `${dekLabel(S.dek)} (dekade ${S.dek})`;
 }
-const periodRes = (v, z) => S.year ? sum(v.res[z]) : v.res[z][S.dek - 1];
+const sumRange = f => { const [a, b] = period(); let t = 0; for (let i = a; i <= b; i++) t += f(i); return t; };
+function periodVal(v, k) { return sumRange(i => fluxAt(v, k, i)); }
+function periodStore(v, z) {
+  const [a, b] = period();
+  return { b: v.s[`voorraad${z}_begin`][a], e: v.s[`voorraad${z}_einde`][b] };
+}
+const periodRes = (v, z) => sumRange(i => v.res[z][i]);
+/* running total from 1 January when the cumulative view is on */
+const cumul = arr => { if (!S.cum) return arr; let t = 0; return arr.map(x => (t += x)); };
 const active = (v, k) => v.s[k].some(x => Math.abs(x) > 1e-12);
 
 /* ------------------------------------------------------------- formatting */
@@ -285,7 +297,8 @@ function timeChart(host, cfg) {
     r.addEventListener('mousemove', ev => {
       hl.setAttribute('x1', XC(i)); hl.setAttribute('x2', XC(i)); hl.setAttribute('visibility', 'visible');
       const row = (s, sign = '', kind = 'sw') => `<tr><td>${swatch(s.color, kind)}</td><td>${esc(s.label)}</td><td class="v">${sign}${tf(s.values[i])}</td></tr>`;
-      let h = `<div class="tt-h">${dekLabel(i + 1)} <span class="muted">(dekade ${i + 1})</span></div><table>`;
+      const cumHdr = S.cum && !cfg.state && i > 0;
+      let h = `<div class="tt-h">${cumHdr ? `${dekLabel(1)} – ` : ''}${dekLabel(i + 1)} <span class="muted">(${cumHdr ? `cumulative, dekade 1–${i + 1}` : `dekade ${i + 1}`})</span></div><table>`;
       h += pos.map(s => row(s, '+')).join('') + neg.map(s => row(s, '−')).join('');
       h += lines.map(s => row(s, '', s.dash ? 'ln dash' : 'ln')).join('') + dots.map(s => row(s, '', 'dot')).join('');
       h += (cfg.tipExtra ? cfg.tipExtra(i) : '') + '</table><div class="muted small">Click to show this dekade in the diagram</div>';
@@ -335,14 +348,15 @@ function drawConcept(v) {
   const host = $('concept');
   host.innerHTML = '';
   const svg = el('svg', { viewBox: `0 0 ${VB_W} 560`, role: 'img', 'aria-label': 'Conceptual two-zone soil water balance' }, host);
-  const per = S.year ? 'year' : `${dekLabel(S.dek)} (dekade ${S.dek})`;
+  const per = periodLabel();
   const G = geometry(v.cap[1], v.cap[2]);
   const ARROWS = G.arrows;
 
   // reference for arrow widths
   const keys = ARROWS.map(a => a.k).concat('epot_x_kc');
   let ref = 0;
-  if (S.year) keys.forEach(k => { ref = Math.max(ref, Math.abs(sum(v.s[k]))); });
+  // reference: largest single dekade, or the largest annual total when sums over several dekaden are shown
+  if (S.year || S.cum) keys.forEach(k => { ref = Math.max(ref, Math.abs(sum(v.s[k]))); });
   else keys.forEach(k => v.s[k].forEach(x => { ref = Math.max(ref, Math.abs(x)); }));
   const width = x => x <= 0 || ref <= 0 ? 0 : 2 + 16 * x / ref;
 
@@ -470,7 +484,7 @@ function balanceTable(v) {
   const zone = (z, ins, outs, title) => {
     const ti = sum(ins.map(k => periodVal(v, k))), to = sum(outs.map(k => periodVal(v, k)));
     const sb = periodStore(v, z), ds = sb.e - sb.b, r = periodRes(v, `zone${z}`);
-    const ok = Math.abs(r) <= v.tol * (S.year ? ND : 1);
+    const ok = Math.abs(r) <= v.tol * nPeriod();
     return `<tr class="zone"><td colspan="2">${title}</td></tr>`
       + ins.map(k => row(k, '+')).join('') + `<tr class="sum"><td>Total in</td><td>${fmt(ti)}</td></tr>`
       + outs.map(k => row(k, '−')).join('') + `<tr class="sum"><td>Total out</td><td>${fmt(to)}</td></tr>`
@@ -483,7 +497,7 @@ function balanceTable(v) {
   const extOut = ['eta', 'overstort2', 'wegzijging'];
   const ti = sum(extIn.map(k => periodVal(v, k))), to = sum(extOut.map(k => periodVal(v, k)));
   const s1 = periodStore(v, 1), s2 = periodStore(v, 2), ds = (s1.e - s1.b) + (s2.e - s2.b);
-  const r = ti - to - ds, ok = Math.abs(r) <= 2 * v.tol * (S.year ? ND : 1);
+  const r = ti - to - ds, ok = Math.abs(r) <= 2 * v.tol * nPeriod();
   $('balance-table').innerHTML = `<table class="bal"><thead><tr><th>Term</th><th>${U}</th></tr></thead><tbody>`
     + zone(1, Z1_IN, Z1_OUT, 'Zone 1 · root zone')
     + zone(2, Z2_IN, Z2_OUT, 'Zone 2 · groundwater zone')
@@ -504,7 +518,7 @@ function balanceTable(v) {
        <tr class="sum"><td>Discharged <span class="muted small">water_afgevoerd</span></td><td>${fmt(periodVal(v, 'water_afgevoerd'))}</td></tr>
        <tr class="sum"><td>Net discharge (afgevoerd − aangevoerd)</td><td>${fmt(periodVal(v, 'water_afgevoerd') - periodVal(v, 'aanvoer_ow'))}</td></tr>
        </tbody></table>`;
-  $('bal-period').textContent = S.year ? 'the whole year' : `${dekLabel(S.dek)} (dekade ${S.dek})`;
+  $('bal-period').textContent = periodLabel(true);
 }
 
 /* --------------------------------------------------------------- inspect tab */
@@ -529,45 +543,59 @@ function renderInspect() {
     $('profile-title').textContent = p.id.replaceAll('|', ' · ');
     $('profile-sub').textContent = `Soil: ${p.bodemtype} · Land use: ${p.landgebruik} · Management: ${p.beheer} · ${(p.area_m2 / 1e4).toFixed(1)} ha`;
   }
-  $('dekade-label').textContent = S.year ? 'Whole year (36 dekaden)' : `Dekade ${S.dek} · ${dekLabel(S.dek)}`;
+  $('dekade-label').textContent = S.year ? 'Whole year (36 dekaden)' : `${S.cum ? 'Up to dekade' : 'Dekade'} ${S.dek} · ${dekLabel(S.dek)}`;
+  document.querySelectorAll('.per-lbl').forEach(e => { e.textContent = S.cum ? 'cumulative from 1 January' : 'per dekade'; });
   $('dekade').disabled = S.year;
 
   safe('conceptual figure', () => drawConcept(v));
   safe('balance table', () => balanceTable(v));
 
-  timeChart($('ch-s1'), { lines: [{ label: 'Storage zone 1, end of dekade', color: col('storage'), values: v.s.voorraad1_einde }], height: 180 });
-  timeChart($('ch-s2'), { lines: [{ label: 'Storage zone 2, end of dekade', color: col('storage'), values: v.s.voorraad2_einde }], height: 180 });
+  // storages and ks are states: never accumulated
+  timeChart($('ch-s1'), { lines: [{ label: 'Storage zone 1, end of dekade', color: col('storage'), values: v.s.voorraad1_einde }], height: 180, state: true });
+  timeChart($('ch-s2'), { lines: [{ label: 'Storage zone 2, end of dekade', color: col('storage'), values: v.s.voorraad2_einde }], height: 180, state: true });
 
+  const mk = k => ({ key: k, label: fname(k), color: col(k), values: cumul(v.s[k].map((_, i) => fluxAt(v, k, i))) });
   const fluxChart = (id, lg, ins, outs, z) => {
-    const mk = k => ({ key: k, label: fname(k), color: col(k), values: v.s[k].map((_, i) => fluxAt(v, k, i)) });
     const ai = ins.filter(k => active(v, k)), ao = outs.filter(k => active(v, k));
-    const ds = v.s[`voorraad${z}_einde`].map((e, i) => e - v.s[`voorraad${z}_begin`][i]);
-    const dsS = { label: `ΔS zone ${z}`, color: 'var(--c-ds)', values: ds };
+    // cumulative ΔS = storage at the end of the dekade − storage on 1 January
+    const ds = cumul(v.s[`voorraad${z}_einde`].map((e, i) => e - v.s[`voorraad${z}_begin`][i]));
+    const dsS = { label: S.cum ? `ΔS zone ${z} since 1 January` : `ΔS zone ${z}`, color: 'var(--c-ds)', values: ds };
+    const res = cumul(v.res['zone' + z]);
     legend(lg, [...ai.map(k => ({ label: `+ ${fname(k)}`, color: col(k) })), ...ao.map(k => ({ label: `− ${fname(k)}`, color: col(k) })),
       { label: dsS.label, color: dsS.color, kind: 'dot' }], [...ins, ...outs].filter(k => !active(v, k)));
     timeChart($(id), {
       pos: ai.map(mk), neg: ao.map(mk), dots: [dsS], height: 260,
-      tipExtra: i => `<tr><td></td><td class="muted">residual</td><td class="v">${fmtRes(v.res['zone' + z][i])}</td></tr>`,
+      tipExtra: i => `<tr><td></td><td class="muted">residual</td><td class="v">${fmtRes(res[i])}</td></tr>`,
     });
   };
   fluxChart('ch-z1', 'lg-z1', Z1_IN, Z1_OUT, 1);
   fluxChart('ch-z2', 'lg-z2', Z2_IN, Z2_OUT, 2);
 
+  // surface water: discharged to it (water_afgevoerd = overstort2 + bypass) up, supplied from it
+  // (aanvoer_opp + doorspoeling) down, line = net discharge. Same terms as the surface water box.
+  const SW_OUT = ['overstort2', 'afvoer_spoeling_bypass'], SW_IN = ['aanvoer_opp', 'doorspoeling'];
+  const swOut = SW_OUT.filter(k => active(v, k)), swIn = SW_IN.filter(k => active(v, k));
+  const net = { label: 'Net discharge (afgevoerd − aangevoerd)', color: 'var(--c-ds)',
+    values: cumul(v.s.water_afgevoerd.map((x, i) => x - v.s.aanvoer_ow[i])) };
+  legend('lg-sw', [...swOut.map(k => ({ label: `+ ${fname(k)}`, color: col(k) })), ...swIn.map(k => ({ label: `− ${fname(k)}`, color: col(k) })),
+    { label: net.label, color: net.color, kind: 'ln' }], [...SW_OUT, ...SW_IN].filter(k => !active(v, k)));
+  timeChart($('ch-sw'), { pos: swOut.map(mk), neg: swIn.map(mk), lines: [net], height: 230, zero: true });
+
   const et = [
-    { label: 'Potential (Epot × Kc)', color: col('eta'), values: v.s.epot_x_kc, dash: true },
-    { label: 'Actual (ETa)', color: col('eta'), values: v.s.eta },
+    { label: 'Potential (Epot × Kc)', color: col('eta'), values: cumul(v.s.epot_x_kc), dash: true },
+    { label: 'Actual (ETa)', color: col('eta'), values: cumul(v.s.eta) },
   ];
-  const rks = { label: 'Reduction by moisture stress, Epot·Kc·(1−ks)', color: 'var(--c-reductie_ks)', values: v.s.reductie_ks };
-  const tek = { label: 'Storage exhausted (tekort_vocht)', color: 'var(--c-tekort_vocht)', values: v.s.tekort_vocht };
+  const rks = { label: 'Reduction by moisture stress, Epot·Kc·(1−ks)', color: 'var(--c-reductie_ks)', values: cumul(v.s.reductie_ks) };
+  const tek = { label: 'Storage exhausted (tekort_vocht)', color: 'var(--c-tekort_vocht)', values: cumul(v.s.tekort_vocht) };
   legend('lg-et', [{ label: et[0].label, color: et[0].color, kind: 'ln dash' }, { label: et[1].label, color: et[1].color, kind: 'ln' },
     { label: 'Gap Epot·Kc − ETa:', color: 'transparent' }, { label: rks.label, color: rks.color }, { label: tek.label, color: tek.color }]);
   timeChart($('ch-et'), { lines: et, pos: [rks, tek], height: 200 });
-  timeChart($('ch-ks'), { lines: [{ label: 'ks', color: col('storage'), values: v.s.ks }], domain: [0, 1], height: 200, tipFmt: x => x.toFixed(3) });
+  timeChart($('ch-ks'), { lines: [{ label: 'ks', color: col('storage'), values: v.s.ks }], domain: [0, 1], height: 200, tipFmt: x => x.toFixed(3), state: true });
 
-  const r1 = { label: 'Zone 1', color: 'var(--c-zone1)', values: v.res.zone1 }, r2 = { label: 'Zone 2', color: 'var(--c-zone2)', values: v.res.zone2 };
+  const r1 = { label: 'Zone 1', color: 'var(--c-zone1)', values: cumul(v.res.zone1) }, r2 = { label: 'Zone 2', color: 'var(--c-zone2)', values: cumul(v.res.zone2) };
   legend('lg-res', [{ label: 'Zone 1 residual', color: r1.color, kind: 'dot' }, { label: 'Zone 2 residual', color: r2.color, kind: 'dot' }]);
   const mx = Math.max(...v.res.zone1.map(Math.abs), ...v.res.zone2.map(Math.abs));
-  const dom = Math.max(mx * 1.3, 1e-15);
+  const dom = Math.max(...r1.values.map(Math.abs), ...r2.values.map(Math.abs)) * 1.3 || 1e-15;
   timeChart($('ch-res'), { dots: [r1, r2], domain: [-dom, dom], height: 170, yfmt: t => t === 0 ? '0' : t.toExponential(1), nticks: 4, tipFmt: fmtRes });
   const mxE = Math.max(...v.resExport.zone1.map(Math.abs), ...v.resExport.zone2.map(Math.abs));
   const ok = mx <= v.tol;
@@ -734,10 +762,15 @@ function setTab(t) {
 }
 function wireControls() {
   for (const f of ['bodemtype', 'landgebruik', 'beheer']) $('f-' + f).onchange = e => { S.filters[f] = e.target.value; renderAll(); };
-  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#unit-seg button').forEach(b => b.onclick = () => {
     S.unit = b.dataset.unit;
-    document.querySelectorAll('.seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
+    document.querySelectorAll('#unit-seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
     renderAll();
+  });
+  document.querySelectorAll('#cum-seg button').forEach(b => b.onclick = () => {
+    S.cum = b.dataset.cum === '1';
+    document.querySelectorAll('#cum-seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
+    safe('inspect', renderInspect);
   });
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { setTab(b.dataset.tab); renderAll(); });
   $('dekade').oninput = e => setDek(+e.target.value);

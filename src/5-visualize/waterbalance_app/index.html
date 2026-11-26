@@ -16,7 +16,7 @@
     <label class="ctl">Dataset
       <select id="dataset"></select>
     </label>
-    <div class="seg" role="radiogroup" aria-label="Units">
+    <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
       <button data-unit="mm" class="on" role="radio" aria-checked="true">mm</button>
       <button data-unit="m3" role="radio" aria-checked="false">m³</button>
     </div>
@@ -53,6 +53,10 @@
           <button id="play" class="btn" aria-label="Play">▶</button>
           <input id="dekade" type="range" min="1" max="36" value="19" aria-label="Dekade">
           <span id="dekade-label" class="dek-label"></span>
+          <div class="seg" id="cum-seg" role="radiogroup" aria-label="Values">
+            <button data-cum="0" class="on" role="radio" aria-checked="true" title="Values of the dekade itself">Per dekade</button>
+            <button data-cum="1" role="radio" aria-checked="false" title="Running totals from 1 January">Cumulative</button>
+          </div>
           <label class="chk"><input type="checkbox" id="year-mode"> Whole year</label>
         </div>
 
@@ -80,13 +84,14 @@
           <div class="card"><div class="card-h"><h3>Storage zone 1 (root zone)</h3><span class="muted unit-lbl"></span></div><div class="chart" id="ch-s1"></div></div>
           <div class="card"><div class="card-h"><h3>Storage zone 2 (groundwater zone)</h3><span class="muted unit-lbl"></span></div><div class="chart" id="ch-s2"></div></div>
         </div>
-        <div class="card"><div class="card-h"><h3>Zone 1 fluxes per dekade: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z1"></div><div class="chart" id="ch-z1"></div></div>
-        <div class="card"><div class="card-h"><h3>Zone 2 fluxes per dekade: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z2"></div><div class="chart" id="ch-z2"></div></div>
+        <div class="card"><div class="card-h"><h3>Zone 1 fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z1"></div><div class="chart" id="ch-z1"></div></div>
+        <div class="card"><div class="card-h"><h3>Zone 2 fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z2"></div><div class="chart" id="ch-z2"></div></div>
+        <div class="card"><div class="card-h"><h3>Surface water exchange <span class="per-lbl"></span>: discharged to surface water up, supplied from it down; line = net discharge</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-sw"></div><div class="chart" id="ch-sw"></div></div>
         <div class="grid-2">
-          <div class="card"><div class="card-h"><h3>Evapotranspiration</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-et"></div><div class="chart" id="ch-et"></div></div>
+          <div class="card"><div class="card-h"><h3>Evapotranspiration <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-et"></div><div class="chart" id="ch-et"></div></div>
           <div class="card"><div class="card-h"><h3>Moisture stress factor ks (1 = no stress)</h3><span class="muted">-</span></div><div class="chart" id="ch-ks"></div></div>
         </div>
-        <div class="card"><div class="card-h"><h3>Closure residual per dekade (inputs − outputs − ΔS)</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-res"></div><div class="chart" id="ch-res"></div>
+        <div class="card"><div class="card-h"><h3>Closure residual <span class="per-lbl"></span> (inputs − outputs − ΔS)</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-res"></div><div class="chart" id="ch-res"></div>
           <div class="muted small" id="res-note"></div></div>
 
         <details class="card">
