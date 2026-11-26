@@ -8,6 +8,15 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const ROMAN = ['I', 'II', 'III'];
 const dekLabel = d => `${MONTHS[Math.floor((d - 1) / 3)]} ${ROMAN[(d - 1) % 3]}`;
 const AGG = '__agg__';
+/* days per dekade: days 1-10, 11-20 and 21-end of each month, so the third dekade has 8-11 days */
+let NDAYS = [], CUMDAYS = [];
+function setYear(y) {
+  NDAYS = [];
+  for (let m = 0; m < 12; m++) NDAYS.push(10, 10, new Date(y, m + 1, 0).getDate() - 20);
+  let t = 0;
+  CUMDAYS = NDAYS.map(n => (t += n));
+}
+setYear(2018);
 
 /* flux catalogue - label (English) + original column name. Colours are CSS vars --c-<key>. */
 const FLUX = {
@@ -68,8 +77,9 @@ async function init() {
 
 async function loadDataset(i) {
   S.data = await getJSON(S.index[i].file);
+  setYear(S.data.year ?? 2018);
   const m = S.data.meta;
-  $('dataset-meta').textContent = `${S.data.source} · ${m['Regio'] ?? ''} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`;
+  $('dataset-meta').textContent = `${S.data.source} · ${S.data.year ?? 2018} · ${m['Regio'] ?? ''} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`;
   for (const f of ['bodemtype', 'landgebruik', 'beheer']) {
     const vals = [...new Set(S.data.profiles.map(p => p[f]))].sort();
     $('f-' + f).innerHTML = `<option value="">All</option>` + vals.map(v => `<option>${esc(v)}</option>`).join('');
@@ -92,7 +102,8 @@ function buildView(profs, unit) {
     for (const p of profs) { const a = get(p); for (let i = 0; i < ND; i++) out[i] += a[i] * p.area_m2; }
     return out;
   };
-  const scale = (arr, isKs) => arr.map(x => (isKs || unit === 'mm') ? x / A : x / 1000);
+  // 'mmd' is built in mm; the conversion to rates happens at display time (it depends on the period)
+  const scale = (arr, isKs) => arr.map(x => (isKs || unit !== 'm3') ? x / A : x / 1000);
   for (const k of keys) v.s[k] = scale(acc(p => p.series[k]), k === 'ks');
   for (const z of ['zone1', 'zone2']) v.resExport[z] = scale(acc(p => p.residual_mm[z]));
   // ETa = Epot·Kc·ks − tekort_vocht (checked on export), so the ET gap Epot·Kc − ETa splits into
@@ -105,7 +116,7 @@ function buildView(profs, unit) {
   v.cap = {};
   for (const z of [1, 2]) {
     const c = sum(profs.map(p => Math.max(...p.series[`voorraad${z}_begin`], ...p.series[`voorraad${z}_einde`]) * p.area_m2));
-    v.cap[z] = unit === 'mm' ? c / A : c / 1000;
+    v.cap[z] = unit !== 'm3' ? c / A : c / 1000;
   }
   // independent closure computation from the exported values
   const s = v.s;
@@ -118,7 +129,7 @@ function buildView(profs, unit) {
       - s.overstort2[i] - (s.voorraad2_einde[i] - s.voorraad2_begin[i]);
   }
   // tolerance per dekade in the current unit (JSON is rounded to 1e-9 mm, so 1e-6 is ample)
-  v.tol = S.data.tolerance_mm * (unit === 'mm' ? 1 : A / 1000);
+  v.tol = S.data.tolerance_mm * (unit !== 'm3' ? 1 : A / 1000);
   return v;
 }
 
@@ -135,28 +146,41 @@ function periodLabel(long = false) {
   return `${dekLabel(S.dek)} (dekade ${S.dek})`;
 }
 const sumRange = f => { const [a, b] = period(); let t = 0; for (let i = a; i <= b; i++) t += f(i); return t; };
-function periodVal(v, k) { return sumRange(i => fluxAt(v, k, i)); }
+const periodDays = () => sumRange(i => NDAYS[i]);
+/* mm/d: fluxes, ΔS and residuals are divided by the number of days of the period; storages stay in mm */
+const perDay = () => S.unit === 'mmd';
+const rateP = x => perDay() ? x / periodDays() : x;
+function periodVal(v, k) { return rateP(sumRange(i => fluxAt(v, k, i))); }
 function periodStore(v, z) {
   const [a, b] = period();
   return { b: v.s[`voorraad${z}_begin`][a], e: v.s[`voorraad${z}_einde`][b] };
 }
-const periodRes = (v, z) => sumRange(i => v.res[z][i]);
+const periodRes = (v, z) => rateP(sumRange(i => v.res[z][i]));
+/* closure test on a period value in display units (tolerance is per dekade, in mm or m3) */
+const closes = (v, r, f = 1) => Math.abs(perDay() ? r * periodDays() : r) <= f * v.tol * nPeriod();
 /* running total from 1 January when the cumulative view is on */
 const cumul = arr => { if (!S.cum) return arr; let t = 0; return arr.map(x => (t += x)); };
+/* chart series: running total (cumulative view), then per day (mm/d: mean rate of the dekade, or since 1 January) */
+const toChart = arr => { const c = cumul(arr); return perDay() ? c.map((x, i) => x / (S.cum ? CUMDAYS[i] : NDAYS[i])) : c; };
 const active = (v, k) => v.s[k].some(x => Math.abs(x) > 1e-12);
 
 /* ------------------------------------------------------------- formatting */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const unitLbl = () => S.unit === 'mm' ? 'mm' : 'm³';
+const unitLbl = () => ({ mm: 'mm', m3: 'm³', mmd: 'mm/d' })[S.unit];
+/* storages (states) are never rates */
+const baseUnit = () => S.unit === 'm3' ? 'm3' : 'mm';
+const stoLbl = () => S.unit === 'm3' ? 'm³' : 'mm';
 function fmt(x, unit = S.unit) {
   if (!Number.isFinite(x)) return '–';
   const a = Math.abs(x);
+  if (unit === 'mmd') return (a >= 10 ? x.toFixed(1) : a >= 1 ? x.toFixed(2) : x.toFixed(3)).replace(/^-(0\.0+)$/, '$1');
   if (unit === 'mm') return (a >= 1000 ? x.toFixed(0) : a >= 100 ? x.toFixed(1) : x.toFixed(2)).replace(/^-(0\.0+)$/, '$1');
   if (a >= 1e6) return (x / 1e6).toFixed(2) + 'M';
   if (a >= 1e3) return (x / 1e3).toFixed(1) + 'k';
   return x.toFixed(0);
 }
 const fmtU = x => `${fmt(x)} ${unitLbl()}`;
+const fmtS = x => `${fmt(x, baseUnit())} ${stoLbl()}`;
 function fmtRes(x) {
   if (x === 0) return '0';
   const a = Math.abs(x);
@@ -298,7 +322,7 @@ function timeChart(host, cfg) {
       hl.setAttribute('x1', XC(i)); hl.setAttribute('x2', XC(i)); hl.setAttribute('visibility', 'visible');
       const row = (s, sign = '', kind = 'sw') => `<tr><td>${swatch(s.color, kind)}</td><td>${esc(s.label)}</td><td class="v">${sign}${tf(s.values[i])}</td></tr>`;
       const cumHdr = S.cum && !cfg.state && i > 0;
-      let h = `<div class="tt-h">${cumHdr ? `${dekLabel(1)} – ` : ''}${dekLabel(i + 1)} <span class="muted">(${cumHdr ? `cumulative, dekade 1–${i + 1}` : `dekade ${i + 1}`})</span></div><table>`;
+      let h = `<div class="tt-h">${cumHdr ? `${dekLabel(1)} – ` : ''}${dekLabel(i + 1)} <span class="muted">(${cumHdr ? `cumulative, dekade 1–${i + 1}, ${CUMDAYS[i]} days` : `dekade ${i + 1}, ${NDAYS[i]} days`})</span></div><table>`;
       h += pos.map(s => row(s, '+')).join('') + neg.map(s => row(s, '−')).join('');
       h += lines.map(s => row(s, '', s.dash ? 'ln dash' : 'ln')).join('') + dots.map(s => row(s, '', 'dot')).join('');
       h += (cfg.tipExtra ? cfg.tipExtra(i) : '') + '</table><div class="muted small">Click to show this dekade in the diagram</div>';
@@ -355,8 +379,10 @@ function drawConcept(v) {
   // reference for arrow widths
   const keys = ARROWS.map(a => a.k).concat('epot_x_kc');
   let ref = 0;
-  // reference: largest single dekade, or the largest annual total when sums over several dekaden are shown
-  if (S.year || S.cum) keys.forEach(k => { ref = Math.max(ref, Math.abs(sum(v.s[k]))); });
+  // reference: largest single dekade, or the largest annual total when sums over several dekaden are shown;
+  // in mm/d always the largest dekade rate (rates of longer periods are averages, so never larger)
+  if (perDay()) keys.forEach(k => v.s[k].forEach((x, i) => { ref = Math.max(ref, Math.abs(x) / NDAYS[i]); }));
+  else if (S.year || S.cum) keys.forEach(k => { ref = Math.max(ref, Math.abs(sum(v.s[k]))); });
   else keys.forEach(k => v.s[k].forEach(x => { ref = Math.max(ref, Math.abs(x)); }));
   const width = x => x <= 0 || ref <= 0 ? 0 : 2 + 16 * x / ref;
 
@@ -395,9 +421,9 @@ function drawConcept(v) {
     nextTop = top + nLines * lh + 12;
     const line = (i, txt, cls) => el('text', { x: panelX, y: top + 11 + i * lh, 'text-anchor': 'end', class: cls }, svg, txt);
     line(0, title, 'zone-t');
-    line(1, `capacity ${fmtU(cap)}`, 'lbl');
-    line(2, `${fmtU(sb.e)} · ${Math.round(100 * sb.e / cap)}% full`, 'val');
-    line(3, `ΔS ${sb.e - sb.b >= 0 ? '+' : ''}${fmtU(sb.e - sb.b)}`, 'lbl');
+    line(1, `capacity ${fmtS(cap)}`, 'lbl');
+    line(2, `${fmtS(sb.e)} · ${Math.round(100 * sb.e / cap)}% full`, 'val');
+    line(3, `ΔS ${sb.e - sb.b >= 0 ? '+' : ''}${fmtU(rateP(sb.e - sb.b))}`, 'lbl');
   };
   zone(1, G.surf, G.z1b, 'var(--soil1)', 'Zone 1 · root zone');
   zone(2, G.z2t, G.z2b, 'var(--soil2)', 'Zone 2 · groundwater');
@@ -465,7 +491,7 @@ function drawConcept(v) {
     el('text', { x: lx, y: ly + 15, 'text-anchor': an, class: 'val' }, gA, fmtU(val));
     if (a.ghost) el('text', { x: lx, y: ly + 30, 'text-anchor': an, class: 'lbl' }, gA, `pot. ${fmtU(periodVal(v, a.ghost))}`);
     gA.addEventListener('mousemove', ev => showTip(`<div class="tt-h">${esc(FLUX[a.k].label)}</div>
-      <div><span class="muted">column</span> ${a.k}_${S.unit === 'mm' ? 'mm' : 'm3'}</div>
+      <div><span class="muted">column</span> ${a.k}_${baseUnit()}${perDay() ? ` ÷ ${periodDays()} days` : ''}</div>
       <div><span class="muted">${per}</span> <b>${fmtU(val)}</b></div>
       ${a.ghost ? `<div><span class="muted">potential (Epot×Kc)</span> ${fmtU(periodVal(v, a.ghost))}</div>` : ''}
       ${FLUX[a.k].note ? `<div class="muted small">${FLUX[a.k].note}</div>` : ''}`, ev));
@@ -483,12 +509,12 @@ function balanceTable(v) {
   };
   const zone = (z, ins, outs, title) => {
     const ti = sum(ins.map(k => periodVal(v, k))), to = sum(outs.map(k => periodVal(v, k)));
-    const sb = periodStore(v, z), ds = sb.e - sb.b, r = periodRes(v, `zone${z}`);
-    const ok = Math.abs(r) <= v.tol * nPeriod();
+    const sb = periodStore(v, z), ds = rateP(sb.e - sb.b), r = periodRes(v, `zone${z}`);
+    const ok = closes(v, r);
     return `<tr class="zone"><td colspan="2">${title}</td></tr>`
       + ins.map(k => row(k, '+')).join('') + `<tr class="sum"><td>Total in</td><td>${fmt(ti)}</td></tr>`
       + outs.map(k => row(k, '−')).join('') + `<tr class="sum"><td>Total out</td><td>${fmt(to)}</td></tr>`
-      + `<tr><td>Storage begin → end</td><td>${fmt(sb.b)} → ${fmt(sb.e)}</td></tr>`
+      + `<tr><td>Storage begin → end${perDay() ? ' <span class="muted small">(mm)</span>' : ''}</td><td>${fmt(sb.b, baseUnit())} → ${fmt(sb.e, baseUnit())}</td></tr>`
       + `<tr><td>ΔS</td><td>${ds >= 0 ? '+' : ''}${fmt(ds)}</td></tr>`
       + `<tr class="sum ${ok ? 'ok' : 'bad'}"><td>Residual (in − out − ΔS)</td><td><span class="stat"><span class="ico">${ok ? '✓' : '✗'}</span>${fmtRes(r)}</span></td></tr>`;
   };
@@ -496,9 +522,10 @@ function balanceTable(v) {
   const extIn = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'kwel'];
   const extOut = ['eta', 'overstort2', 'wegzijging'];
   const ti = sum(extIn.map(k => periodVal(v, k))), to = sum(extOut.map(k => periodVal(v, k)));
-  const s1 = periodStore(v, 1), s2 = periodStore(v, 2), ds = (s1.e - s1.b) + (s2.e - s2.b);
-  const r = ti - to - ds, ok = Math.abs(r) <= 2 * v.tol * nPeriod();
-  $('balance-table').innerHTML = `<table class="bal"><thead><tr><th>Term</th><th>${U}</th></tr></thead><tbody>`
+  const s1 = periodStore(v, 1), s2 = periodStore(v, 2), ds = rateP((s1.e - s1.b) + (s2.e - s2.b));
+  const r = ti - to - ds, ok = closes(v, r, 2);
+  const head = perDay() ? `mm/d <span class="muted small">(÷ ${periodDays()} d)</span>` : U;
+  $('balance-table').innerHTML = `<table class="bal"><thead><tr><th>Term</th><th>${head}</th></tr></thead><tbody>`
     + zone(1, Z1_IN, Z1_OUT, 'Zone 1 · root zone')
     + zone(2, Z2_IN, Z2_OUT, 'Zone 2 · groundwater zone')
     + `<tr class="zone"><td colspan="2">Whole profile (zone 1 + 2)</td></tr>
@@ -535,8 +562,9 @@ function renderInspect() {
   const v = S.view = buildView(profs, S.unit);
   const U = unitLbl();
   document.querySelectorAll('.unit-lbl').forEach(e => { e.textContent = U; });
+  document.querySelectorAll('.sto-lbl').forEach(e => { e.textContent = stoLbl(); });
   if (S.sel === AGG) {
-    $('profile-title').textContent = `${S.unit === 'mm' ? 'Area-weighted mean' : 'Sum'} of ${v.n} profile${v.n > 1 ? 's' : ''}`;
+    $('profile-title').textContent = `${S.unit !== 'm3' ? 'Area-weighted mean' : 'Sum'} of ${v.n} profile${v.n > 1 ? 's' : ''}`;
     $('profile-sub').textContent = `${Object.values(S.filters).filter(Boolean).join(' · ') || 'All profiles'} · ${(v.area / 1e6).toFixed(2)} km²`;
   } else {
     const p = profs[0];
@@ -551,16 +579,16 @@ function renderInspect() {
   safe('balance table', () => balanceTable(v));
 
   // storages and ks are states: never accumulated
-  timeChart($('ch-s1'), { lines: [{ label: 'Storage zone 1, end of dekade', color: col('storage'), values: v.s.voorraad1_einde }], height: 180, state: true });
-  timeChart($('ch-s2'), { lines: [{ label: 'Storage zone 2, end of dekade', color: col('storage'), values: v.s.voorraad2_einde }], height: 180, state: true });
+  timeChart($('ch-s1'), { lines: [{ label: 'Storage zone 1, end of dekade', color: col('storage'), values: v.s.voorraad1_einde }], height: 180, state: true, tipFmt: fmtS });
+  timeChart($('ch-s2'), { lines: [{ label: 'Storage zone 2, end of dekade', color: col('storage'), values: v.s.voorraad2_einde }], height: 180, state: true, tipFmt: fmtS });
 
-  const mk = k => ({ key: k, label: fname(k), color: col(k), values: cumul(v.s[k].map((_, i) => fluxAt(v, k, i))) });
+  const mk = k => ({ key: k, label: fname(k), color: col(k), values: toChart(v.s[k].map((_, i) => fluxAt(v, k, i))) });
   const fluxChart = (id, lg, ins, outs, z) => {
     const ai = ins.filter(k => active(v, k)), ao = outs.filter(k => active(v, k));
     // cumulative ΔS = storage at the end of the dekade − storage on 1 January
-    const ds = cumul(v.s[`voorraad${z}_einde`].map((e, i) => e - v.s[`voorraad${z}_begin`][i]));
+    const ds = toChart(v.s[`voorraad${z}_einde`].map((e, i) => e - v.s[`voorraad${z}_begin`][i]));
     const dsS = { label: S.cum ? `ΔS zone ${z} since 1 January` : `ΔS zone ${z}`, color: 'var(--c-ds)', values: ds };
-    const res = cumul(v.res['zone' + z]);
+    const res = toChart(v.res['zone' + z]);
     legend(lg, [...ai.map(k => ({ label: `+ ${fname(k)}`, color: col(k) })), ...ao.map(k => ({ label: `− ${fname(k)}`, color: col(k) })),
       { label: dsS.label, color: dsS.color, kind: 'dot' }], [...ins, ...outs].filter(k => !active(v, k)));
     timeChart($(id), {
@@ -576,33 +604,34 @@ function renderInspect() {
   const SW_OUT = ['overstort2', 'afvoer_spoeling_bypass'], SW_IN = ['aanvoer_opp', 'doorspoeling'];
   const swOut = SW_OUT.filter(k => active(v, k)), swIn = SW_IN.filter(k => active(v, k));
   const net = { label: 'Net discharge (afgevoerd − aangevoerd)', color: 'var(--c-ds)',
-    values: cumul(v.s.water_afgevoerd.map((x, i) => x - v.s.aanvoer_ow[i])) };
+    values: toChart(v.s.water_afgevoerd.map((x, i) => x - v.s.aanvoer_ow[i])) };
   legend('lg-sw', [...swOut.map(k => ({ label: `+ ${fname(k)}`, color: col(k) })), ...swIn.map(k => ({ label: `− ${fname(k)}`, color: col(k) })),
     { label: net.label, color: net.color, kind: 'ln' }], [...SW_OUT, ...SW_IN].filter(k => !active(v, k)));
   timeChart($('ch-sw'), { pos: swOut.map(mk), neg: swIn.map(mk), lines: [net], height: 230, zero: true });
 
   const et = [
-    { label: 'Potential (Epot × Kc)', color: col('eta'), values: cumul(v.s.epot_x_kc), dash: true },
-    { label: 'Actual (ETa)', color: col('eta'), values: cumul(v.s.eta) },
+    { label: 'Potential (Epot × Kc)', color: col('eta'), values: toChart(v.s.epot_x_kc), dash: true },
+    { label: 'Actual (ETa)', color: col('eta'), values: toChart(v.s.eta) },
   ];
-  const rks = { label: 'Reduction by moisture stress, Epot·Kc·(1−ks)', color: 'var(--c-reductie_ks)', values: cumul(v.s.reductie_ks) };
-  const tek = { label: 'Storage exhausted (tekort_vocht)', color: 'var(--c-tekort_vocht)', values: cumul(v.s.tekort_vocht) };
+  const rks = { label: 'Reduction by moisture stress, Epot·Kc·(1−ks)', color: 'var(--c-reductie_ks)', values: toChart(v.s.reductie_ks) };
+  const tek = { label: 'Storage exhausted (tekort_vocht)', color: 'var(--c-tekort_vocht)', values: toChart(v.s.tekort_vocht) };
   legend('lg-et', [{ label: et[0].label, color: et[0].color, kind: 'ln dash' }, { label: et[1].label, color: et[1].color, kind: 'ln' },
     { label: 'Gap Epot·Kc − ETa:', color: 'transparent' }, { label: rks.label, color: rks.color }, { label: tek.label, color: tek.color }]);
   timeChart($('ch-et'), { lines: et, pos: [rks, tek], height: 200 });
   timeChart($('ch-ks'), { lines: [{ label: 'ks', color: col('storage'), values: v.s.ks }], domain: [0, 1], height: 200, tipFmt: x => x.toFixed(3), state: true });
 
-  const r1 = { label: 'Zone 1', color: 'var(--c-zone1)', values: cumul(v.res.zone1) }, r2 = { label: 'Zone 2', color: 'var(--c-zone2)', values: cumul(v.res.zone2) };
+  const r1 = { label: 'Zone 1', color: 'var(--c-zone1)', values: toChart(v.res.zone1) }, r2 = { label: 'Zone 2', color: 'var(--c-zone2)', values: toChart(v.res.zone2) };
   legend('lg-res', [{ label: 'Zone 1 residual', color: r1.color, kind: 'dot' }, { label: 'Zone 2 residual', color: r2.color, kind: 'dot' }]);
   const mx = Math.max(...v.res.zone1.map(Math.abs), ...v.res.zone2.map(Math.abs));
   const dom = Math.max(...r1.values.map(Math.abs), ...r2.values.map(Math.abs)) * 1.3 || 1e-15;
   timeChart($('ch-res'), { dots: [r1, r2], domain: [-dom, dom], height: 170, yfmt: t => t === 0 ? '0' : t.toExponential(1), nticks: 4, tipFmt: fmtRes });
   const mxE = Math.max(...v.resExport.zone1.map(Math.abs), ...v.resExport.zone2.map(Math.abs));
   const ok = mx <= v.tol;
+  const SU = stoLbl(); // the closure note is in mm (or m3) per dekade, also in the mm/d view
   $('res-note').innerHTML = `<span class="stat ${ok ? 'ok' : 'bad'}"><span class="ico">${ok ? '✓' : '✗'}</span>
     ${ok ? 'Balance closes in every dekade' : 'Balance does NOT close in every dekade'}</span>:
-    max |residual| recomputed in browser ${fmtRes(mx)} ${U} (from values rounded to 1e-9 mm),
-    from the full-precision Python export ${fmtRes(mxE)} ${U}. Tolerance ${fmtRes(v.tol)} ${U} per dekade.
+    max |residual| recomputed in browser ${fmtRes(mx)} ${SU} (from values rounded to 1e-9 mm),
+    from the full-precision Python export ${fmtRes(mxE)} ${SU}. Tolerance ${fmtRes(v.tol)} ${SU} per dekade.
     The axis is scaled to the residuals themselves, so floating-point noise looks large here.`;
 
   dataTable(v);
@@ -612,13 +641,18 @@ const TABLE_COLS = ['voorraad1_begin', 'voorraad1_einde', 'voorraad2_begin', 'vo
   'beregening', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'capillaire_opstijging', 'percolatie', 'afvoer_spoeling_bypass',
   'kwel', 'wegzijging', 'overstort2', 'water_afgevoerd', 'reductie_ks', 'tekort_vocht', 'ks'];
 function dataTable(v) {
-  const sfx = c => c === 'ks' ? '' : (S.unit === 'mm' ? '_mm' : '_m3');
-  const head = ['dekade', 'period', ...TABLE_COLS.map(c => c + sfx(c)), 'rest_zone1', 'rest_zone2'];
+  // per dekade; in mm/d the fluxes (not the storages) are divided by the days of the dekade
+  const isSto = c => c.startsWith('voorraad');
+  const sfx = c => c === 'ks' ? '' : isSto(c) || !perDay() ? '_' + baseUnit() : '_mm_d';
+  const conv = (c, x, i) => perDay() && c !== 'ks' && !isSto(c) ? x / NDAYS[i] : x;
+  const rsfx = perDay() ? '_mm_d' : '';
+  const head = ['dekade', 'period', 'days', ...TABLE_COLS.map(c => c + sfx(c)), 'rest_zone1' + rsfx, 'rest_zone2' + rsfx];
   const rows = [];
-  for (let i = 0; i < ND; i++) rows.push([i + 1, dekLabel(i + 1), ...TABLE_COLS.map(c => v.s[c][i]), v.res.zone1[i], v.res.zone2[i]]);
+  for (let i = 0; i < ND; i++) rows.push([i + 1, dekLabel(i + 1), NDAYS[i], ...TABLE_COLS.map(c => conv(c, v.s[c][i], i)),
+    conv('rest', v.res.zone1[i], i), conv('rest', v.res.zone2[i], i)]);
   S.tableCsv = [head.join(','), ...rows.map(r => r.join(','))].join('\n');
   $('data-table').innerHTML = `<table class="dt"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>`
-    + rows.map(r => `<tr${!S.year && r[0] === S.dek ? ' style="background:var(--wash)"' : ''} data-d="${r[0]}">${r.map((x, j) => `<td${j === 1 ? ' class="l"' : ''}>${j < 2 ? x : j >= head.length - 2 ? fmtRes(x) : head[j] === 'ks' ? x.toFixed(3) : fmt(x)}</td>`).join('')}</tr>`).join('')
+    + rows.map(r => `<tr${!S.year && r[0] === S.dek ? ' style="background:var(--wash)"' : ''} data-d="${r[0]}">${r.map((x, j) => `<td${j === 1 ? ' class="l"' : ''}>${j < 3 ? x : j >= head.length - 2 ? fmtRes(x) : head[j] === 'ks' ? x.toFixed(3) : fmt(x, isSto(head[j]) ? baseUnit() : S.unit)}</td>`).join('')}</tr>`).join('')
     + '</tbody></table>';
   $('data-table').querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => { S.year = false; $('year-mode').checked = false; setDek(+tr.dataset.d); });
 }
@@ -626,7 +660,8 @@ function dataTable(v) {
 /* --------------------------------------------------------------- closure tab */
 function renderClosure() {
   $('export-checks').innerHTML = S.data.checks.map(c => `<li class="${c.ok ? 'ok' : 'bad'}"><span class="stat"><span class="ico">${c.ok ? '✓' : '✗'}</span>${c.ok ? 'pass' : 'FAIL'}</span><span>${esc(c.name)}</span><span class="d">${esc(c.detail)}</span></li>`).join('');
-  const U = unitLbl();
+  const U = stoLbl(); // annual totals: mm also in the mm/d view
+  document.querySelectorAll('.sto-lbl').forEach(e => { e.textContent = U; });
   const rows = filtered().map(p => {
     const v = buildView([p], S.unit);
     const tot = ks => sum(ks.map(k => sum(v.s[k].map((_, i) => fluxAt(v, k, i)))));
@@ -644,7 +679,7 @@ function renderClosure() {
   if (S.sort) rows.sort((x, y) => S.sort.dir * (S.sort.col < 0 ? x.id.localeCompare(y.id) : x.vals[S.sort.col] - y.vals[S.sort.col]));
   const isRes = j => [4, 8, 9, 10].includes(j);
   $('closure-table').innerHTML = `<table class="dt"><thead><tr><th data-c="-1">Profile</th>${heads.map((h, j) => `<th data-c="${j}">${h}</th>`).join('')}<th>Closes</th></tr></thead><tbody>`
-    + rows.map(r => `<tr data-id="${esc(r.id)}"><td class="l">${esc(r.id)}</td>${r.vals.map((x, j) => `<td>${j === 0 ? x.toFixed(1) : isRes(j) ? fmtRes(x) : fmt(x)}</td>`).join('')}
+    + rows.map(r => `<tr data-id="${esc(r.id)}"><td class="l">${esc(r.id)}</td>${r.vals.map((x, j) => `<td>${j === 0 ? x.toFixed(1) : isRes(j) ? fmtRes(x) : fmt(x, baseUnit())}</td>`).join('')}
       <td><span class="stat ${r.ok ? 'ok' : 'bad'}"><span class="ico">${r.ok ? '✓' : '✗'}</span>${r.ok ? 'yes' : 'no'}</span></td></tr>`).join('')
     + '</tbody></table>';
   $('closure-table').querySelectorAll('th[data-c]').forEach(th => th.onclick = () => {
@@ -672,8 +707,10 @@ function renderCompare() {
     let x;
     if (k === 'delta_s1' || k === 'delta_s2') { const z = k.slice(-1); x = v.s[`voorraad${z}_einde`][ND - 1] - v.s[`voorraad${z}_begin`][0]; }
     else x = sum(v.s[k].map((_, i) => fluxAt(v, k, i)));
+    if (perDay()) x /= CUMDAYS[ND - 1]; // mean rate over the year
     return { id: p.id, x };
   }).sort((a, b) => b.x - a.x);
+  $('cmp-title').textContent = perDay() ? 'Mean rate over the year per profile' : 'Annual total per profile';
   const host = $('ch-compare');
   host.innerHTML = '';
   if (!rows.length) return;
@@ -712,7 +749,7 @@ function renderSidebar() {
     <span class="stat ${ok ? 'ok' : 'bad'}" title="${ok ? 'balance closes' : 'balance does not close'}"><span class="ico">${ok ? '✓' : '✗'}</span></span>
     <span>${esc(name)}</span><span class="a">${area}</span></li>`;
   const km2 = a => a >= 1e6 ? (a / 1e6).toFixed(1) + ' km²' : (a / 1e4).toFixed(1) + ' ha';
-  $('profile-list').innerHTML = item(AGG, S.unit === 'mm' ? 'All in filter (area-weighted)' : 'All in filter (sum)', km2(sum(f.map(p => p.area_m2))), allOk, 'agg')
+  $('profile-list').innerHTML = item(AGG, S.unit !== 'm3' ? 'All in filter (area-weighted)' : 'All in filter (sum)', km2(sum(f.map(p => p.area_m2))), allOk, 'agg')
     + f.map(p => item(p.id, `${p.landgebruik} · ${p.beheer}${S.filters.bodemtype ? '' : ' · ' + p.bodemtype}`, km2(p.area_m2), okP(p))).join('');
   $('profile-list').querySelectorAll('li').forEach(li => li.onclick = () => { S.sel = li.dataset.id; renderAll(); });
 

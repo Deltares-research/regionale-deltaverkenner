@@ -18,6 +18,8 @@ This exports the Excel output to JSON (`data/5-visualization/waterbalance/`) wit
   (animate through the dekaden or show the whole year), the balance table per zone, storage, flux,
   evapotranspiration and ks charts, the closure residual per dekade, and a data table with a CSV download.
   It shows a single profile, or the area-weighted mean (mm) or sum (m³) of the filtered profiles.
+  Units: mm, m³ or mm/d. mm/d divides by the length of the dekade (days 1–10, 11–20, 21–end of month,
+  for the model year 2018) or of the period; storages stay in mm. Per dekade or cumulative from 1 January.
 - **Closure check**: the Python checks, plus the annual balance and maximum residual per profile, recomputed in the browser.
 - **Compare profiles**: annual totals of any flux across profiles.
 

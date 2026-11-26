@@ -18,6 +18,7 @@
     </label>
     <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
       <button data-unit="mm" class="on" role="radio" aria-checked="true">mm</button>
+      <button data-unit="mmd" role="radio" aria-checked="false" title="Rate: divided by the days of the dekade or period (third dekade = day 21 to month end). Storages stay in mm.">mm/d</button>
       <button data-unit="m3" role="radio" aria-checked="false">m³</button>
     </div>
     <div id="global-status" class="status-pill" aria-live="polite"></div>
@@ -81,8 +82,8 @@
         </div>
 
         <div class="grid-2">
-          <div class="card"><div class="card-h"><h3>Storage zone 1 (root zone)</h3><span class="muted unit-lbl"></span></div><div class="chart" id="ch-s1"></div></div>
-          <div class="card"><div class="card-h"><h3>Storage zone 2 (groundwater zone)</h3><span class="muted unit-lbl"></span></div><div class="chart" id="ch-s2"></div></div>
+          <div class="card"><div class="card-h"><h3>Storage zone 1 (root zone)</h3><span class="muted sto-lbl"></span></div><div class="chart" id="ch-s1"></div></div>
+          <div class="card"><div class="card-h"><h3>Storage zone 2 (groundwater zone)</h3><span class="muted sto-lbl"></span></div><div class="chart" id="ch-s2"></div></div>
         </div>
         <div class="card"><div class="card-h"><h3>Zone 1 fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z1"></div><div class="chart" id="ch-z1"></div></div>
         <div class="card"><div class="card-h"><h3>Zone 2 fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z2"></div><div class="chart" id="ch-z2"></div></div>
@@ -107,7 +108,7 @@
           <ul id="export-checks" class="checks"></ul>
         </div>
         <div class="card">
-          <div class="card-h"><h3>Annual balance per profile, recomputed in the browser</h3><span class="muted unit-lbl"></span></div>
+          <div class="card-h"><h3>Annual balance per profile, recomputed in the browser</h3><span class="muted sto-lbl"></span></div>
           <p class="muted small">Zone 1 (the flushing terms act on the surface water only): neerslag + beregening + capillaire opstijging − ETa − percolatie −ΔS₁.
             Zone 2: percolatie + kwel − |wegzijging| − capillaire opstijging − overstort₂ − ΔS₂.
             Max |rest| is the largest residual of any single dekade. Click a row to inspect.</p>
@@ -119,7 +120,7 @@
       <section id="tab-compare" class="tab">
         <div class="card">
           <div class="card-h">
-            <h3>Annual total per profile</h3>
+            <h3 id="cmp-title">Annual total per profile</h3>
             <label class="ctl inline">Quantity <select id="cmp-var"></select></label>
           </div>
           <p class="muted small">Profiles in the current filter, sorted by value. Click a bar to inspect that profile.</p>

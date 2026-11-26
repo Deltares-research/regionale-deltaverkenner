@@ -38,6 +38,9 @@ DEFAULT_INPUT_DIR = REPO / "data" / "4-output"
 DEFAULT_OUT_DIR = REPO / "data" / "5-visualization" / "waterbalance"
 SHEET = "Profiel_per_dekade"
 N_DEKADE = 36
+# Meteorological year of the model run. Dekaden are days 1-10, 11-20 and 21-end of each month, so the
+# length of the third dekade (8-11 days) depends on the year; the app uses it for rates in mm/d.
+YEAR = 2018
 TOLERANCE_MM = 1e-6  # max allowed |residual| per dekade per zone
 
 KEYS = ["profiel", "bodemtype", "landgebruik", "beheer", "oppervlak_m2"]
@@ -164,6 +167,7 @@ def to_json_payload(df: pd.DataFrame, meta: dict, source: Path) -> dict:
         "source": source.name,
         "meta": {k: (str(v) if not isinstance(v, (int, float)) else v) for k, v in meta.items()},
         "n_dekade": N_DEKADE,
+        "year": YEAR,
         "tolerance_mm": TOLERANCE_MM,
         "checks": [c.__dict__ for c in checks],
         "profiles": profiles,
