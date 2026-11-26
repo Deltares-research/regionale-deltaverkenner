@@ -66,7 +66,9 @@
             <div class="muted small">Box heights are proportional to the storage capacity of each zone, on one shared scale
               (capacity = largest storage in the year, which equals smax: every profile percolates and overflows at some point;
               for a selection the area-weighted mean capacity). Blue fill = storage at the end of the period, dashed line =
-              storage at the start. Arrow width scales with the flux size (reference: largest flux in the chosen period).</div>
+              storage at the start. Crop moisture stress (top left): the bar is potential ET (Epot × Kc), split into actual ETa,
+              the reduction by moisture stress and the deficit from exhausted storage; the vegetation wilts as ks drops.
+              The flushing terms only pass through the surface water. Arrow width scales with the flux size (reference: largest flux in the chosen period).</div>
           </div>
           <div class="card">
             <div class="card-h"><h3>Balance for <span id="bal-period"></span></h3></div>
@@ -101,7 +103,7 @@
         </div>
         <div class="card">
           <div class="card-h"><h3>Annual balance per profile, recomputed in the browser</h3><span class="muted unit-lbl"></span></div>
-          <p class="muted small">Zone 1: neerslag + beregening + doorspoeling + capillaire opstijging − ETa − percolatie − bypass − ΔS₁.
+          <p class="muted small">Zone 1 (the flushing terms act on the surface water only): neerslag + beregening + capillaire opstijging − ETa − percolatie −ΔS₁.
             Zone 2: percolatie + kwel − |wegzijging| − capillaire opstijging − overstort₂ − ΔS₂.
             Max |rest| is the largest residual of any single dekade. Click a row to inspect.</p>
           <div id="closure-table" class="scroll-x"></div>

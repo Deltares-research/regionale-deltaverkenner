@@ -23,6 +23,17 @@ This exports the Excel output to JSON (`data/5-visualization/waterbalance/`) wit
 
 Closure tests: `python -m unittest discover tests`.
 
+**Distributing the app (offline, no Python or server needed):**
+
+    python src/5-visualize/waterbalance_app/build_standalone.py --export
+
+This writes `dist/waterbalance_inspector/`, which contains:
+- `waterbalance_inspector.html`: the whole app, with the CSS, JavaScript and all datasets built in
+- `start_waterbalance_inspector.bat`: opens the HTML file in the default browser
+- `README.txt`
+
+Copy that folder, or just the HTML file, to the users.
+
 Project Organization
 --------------------
 

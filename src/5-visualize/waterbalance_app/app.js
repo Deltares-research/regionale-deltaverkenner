@@ -14,17 +14,17 @@ const FLUX = {
   neerslag: { label: 'Precipitation' },
   aanvoer_opp: { label: 'Irrigation from surface water', short: 'Irrigation (sw)' },
   aanvoer_gw: { label: 'Irrigation from groundwater', short: 'Irrigation (gw)', note: 'External source: not withdrawn from zone 2.' },
-  doorspoeling: { label: 'Salt flushing supply', short: 'Flushing' },
+  doorspoeling: { label: 'Flushing supply', short: 'Flushing in', note: 'Acts on the surface water only, not on the soil.' },
   capillaire_opstijging: { label: 'Capillary rise', short: 'Capillary rise' },
   eta: { label: 'Actual evapotranspiration', short: 'ETa' },
   percolatie: { label: 'Percolation' },
-  afvoer_spoeling_bypass: { label: 'Flushing bypass outflow', short: 'Bypass' },
+  afvoer_spoeling_bypass: { label: 'Flushing discharge', short: 'Flushing out', note: 'Acts on the surface water only, not on the soil.' },
   kwel: { label: 'Upward seepage (kwel)', short: 'Kwel' },
   wegzijging: { label: 'Downward seepage (wegzijging)', short: 'Wegzijging', neg: true },
   overstort2: { label: 'Overflow zone 2 (overstort)', short: 'Overflow' },
 };
-const Z1_IN = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'capillaire_opstijging'];
-const Z1_OUT = ['eta', 'percolatie', 'afvoer_spoeling_bypass'];
+const Z1_IN = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'capillaire_opstijging'];
+const Z1_OUT = ['eta', 'percolatie'];
 const Z2_IN = ['percolatie', 'kwel'];
 const Z2_OUT = ['capillaire_opstijging', 'overstort2', 'wegzijging'];
 const col = k => `var(--c-${k})`;
@@ -37,9 +37,20 @@ const S = {
 const $ = id => document.getElementById(id);
 
 /* ------------------------------------------------------------------ data */
+// The standalone build (build_standalone.py) embeds all JSON in window.WB_DATA; otherwise fetch from the server.
+async function getJSON(name) {
+  if (window.WB_DATA) {
+    if (!(name in window.WB_DATA)) throw new Error(`${name} is not embedded in this file`);
+    return window.WB_DATA[name];
+  }
+  const r = await fetch(DATA_DIR + name);
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}: ${name}`);
+  return r.json();
+}
+
 async function init() {
   try {
-    S.index = await (await fetch(DATA_DIR + 'index.json')).json();
+    S.index = await getJSON('index.json');
   } catch (e) {
     document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
       <code>${DATA_DIR}index.json</code>. Run <code>python src/5-visualize/waterbalance_app/serve.py</code>
@@ -56,7 +67,7 @@ async function init() {
 }
 
 async function loadDataset(i) {
-  S.data = await (await fetch(DATA_DIR + S.index[i].file)).json();
+  S.data = await getJSON(S.index[i].file);
   const m = S.data.meta;
   $('dataset-meta').textContent = `${S.data.source} · ${m['Regio'] ?? ''} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`;
   for (const f of ['bodemtype', 'landgebruik', 'beheer']) {
@@ -100,8 +111,9 @@ function buildView(profs, unit) {
   const s = v.s;
   v.res = { zone1: [], zone2: [] };
   for (let i = 0; i < ND; i++) {
-    v.res.zone1[i] = s.neerslag[i] + s.beregening[i] + s.doorspoeling[i] + s.capillaire_opstijging[i]
-      - s.eta[i] - s.percolatie[i] - s.afvoer_spoeling_bypass[i] - (s.voorraad1_einde[i] - s.voorraad1_begin[i]);
+    // the flushing terms (doorspoeling, afvoer_spoeling_bypass) act on the surface water only
+    v.res.zone1[i] = s.neerslag[i] + s.beregening[i] + s.capillaire_opstijging[i]
+      - s.eta[i] - s.percolatie[i] - (s.voorraad1_einde[i] - s.voorraad1_begin[i]);
     v.res.zone2[i] = s.percolatie[i] + s.kwel[i] + s.wegzijging[i] - s.capillaire_opstijging[i]
       - s.overstort2[i] - (s.voorraad2_einde[i] - s.voorraad2_begin[i]);
   }
@@ -295,22 +307,23 @@ function bez(p0, p1, p2, p3, n = 24) {
   return out;
 }
 // geometry (viewBox 850 x 560); zone heights follow the storage capacities
-const VB_W = 850;
+const VB_W = 900;
 function geometry(cap1, cap2) {
   const g = { cx0: 290, cx1: 630, surf: 125, gap: 44, zb: 450, aq0: 470, aq1: 552, sw0: 710, sw1: 840 };
   const avail = g.zb - g.surf - g.gap;
   const h1 = avail * cap1 / ((cap1 + cap2) || 1);
   g.z1b = g.surf + h1; g.z2t = g.z1b + g.gap; g.z2b = g.zb;
-  const yb = Math.max(g.surf + 8, (g.surf + g.z1b) / 2), yo = (g.z2t + g.z2b) / 2, mx = (g.cx1 + g.sw0) / 2;
+  const yo = (g.z2t + g.z2b) / 2, mx = (g.cx1 + g.sw0) / 2;
   g.arrows = [
     { k: 'neerslag', pts: [[385, 14], [385, g.surf - 2]], lab: [375, 44, 'end'] },
     { k: 'eta', pts: [[455, g.surf - 2], [455, 14]], lab: [467, 44, 'start'], ghost: 'epot_x_kc' },
     { k: 'aanvoer_gw', pts: [[250, g.aq0 + 20], [250, 80], ...bez([250, 80], [250, 30], [325, 35], [328, g.surf - 2]).slice(1)], lab: [240, 30, 'end'], pipe: true },
-    { k: 'aanvoer_opp', pts: bez([750, 175], [750, 70], [565, 60], [555, g.surf - 2]), lab: [542, 96, 'end'] },
-    { k: 'doorspoeling', pts: bez([805, 175], [805, 25], [615, 25], [605, g.surf - 2]), lab: [710, 22, 'middle'] },
+    { k: 'aanvoer_opp', pts: bez([730, 175], [730, 70], [565, 60], [555, g.surf - 2]), lab: [542, 96, 'end'] },
+    // flushing: through the surface water only, never into the soil column
+    { k: 'doorspoeling', pts: [[775, 24], [775, 128]], lab: [767, 40, 'end'] },
+    { k: 'afvoer_spoeling_bypass', pts: [[815, 128], [815, 24]], lab: [823, 40, 'start'] },
     { k: 'percolatie', pts: [[385, g.z1b + 2], [385, g.z2t - 2]], lab: [373, g.z1b + 18, 'end'] },
     { k: 'capillaire_opstijging', pts: [[470, g.z2t - 2], [470, g.z1b + 2]], lab: [482, g.z1b + 18, 'start'] },
-    { k: 'afvoer_spoeling_bypass', pts: [[g.cx1 + 2, yb], [g.sw0 - 2, yb]], lab: [mx, yb - 24, 'middle'] },
     { k: 'overstort2', pts: [[g.cx1 + 2, yo], [g.sw0 - 2, yo]], lab: [mx, yo - 24, 'middle'] },
     { k: 'kwel', pts: [[390, g.aq1 - 4], [390, g.z2b + 2]], lab: [378, 505, 'end'] },
     { k: 'wegzijging', pts: [[470, g.z2b + 2], [470, g.aq1 - 4]], lab: [482, 505, 'start'] },
@@ -351,7 +364,7 @@ function drawConcept(v) {
 
   // zones: box height = capacity on a shared scale; fill = storage / capacity
   const panelX = 196, brX = 206, lh = 15, nLines = 4;
-  let nextTop = 0;
+  let nextTop = 152; // below the crop stress panel
   const zone = (z, y0, y1, fill, title) => {
     const H = y1 - y0, sb = periodStore(v, z), cap = v.cap[z] || 1;
     st(el('rect', { x: G.cx0, y: y0, width: G.cx1 - G.cx0, height: H, rx: Math.min(4, H / 2) }, svg), { fill });
@@ -376,7 +389,38 @@ function drawConcept(v) {
   zone(2, G.z2t, G.z2b, 'var(--soil2)', 'Zone 2 · groundwater');
   // ground surface + vegetation ticks
   st(el('line', { x1: G.cx0 - 50, x2: G.sw0, y1: G.surf, y2: G.surf, 'stroke-width': 2 }, svg), { stroke: 'var(--axis)' });
-  for (let x = G.cx0 + 8; x < G.cx1; x += 16) st(el('path', { d: `M${x},${G.surf} l-3,-8 M${x},${G.surf} l0,-10 M${x},${G.surf} l3,-8`, 'stroke-width': 1.2, fill: 'none' }, svg), { stroke: 'var(--c-eta)', opacity: 0.5 });
+  // crop moisture stress for the period. Effective ks = 1 − reduction / (Epot·Kc), which equals ks for
+  // a single dekade and profile and weights it by potential ET over a year or a selection.
+  const pot = periodVal(v, 'epot_x_kc'), red = periodVal(v, 'reductie_ks'), tek = periodVal(v, 'tekort_vocht'), eta = periodVal(v, 'eta');
+  const ksEff = pot > 1e-12 ? Math.max(0, Math.min(1, 1 - red / pot)) : null;
+  const relEt = pot > 1e-12 ? eta / pot : null;
+  // vegetation: wilts (shorter, browner) with stress
+  const kv = ksEff ?? 1, vh = 4 + 6 * kv;
+  const vcol = `color-mix(in oklab, var(--c-eta) ${Math.round(100 * kv)}%, var(--c-aanvoer_gw))`;
+  for (let x = G.cx0 + 8; x < G.cx1; x += 16) st(el('path', { d: `M${x},${G.surf} l-3,${-vh * 0.8} M${x},${G.surf} l0,${-vh} M${x},${G.surf} l3,${-vh * 0.8}`, 'stroke-width': 1.2, fill: 'none' }, svg), { stroke: vcol, opacity: 0.7 });
+  // stress panel: Epot·Kc split into ETa | reduction by moisture stress | storage exhausted
+  const sp = el('g', { class: 'flux' }, svg), bx0 = 16, bw = 180, by = 78;
+  el('text', { x: bx0, y: 70, class: 'zone-t' }, sp, 'Crop moisture stress');
+  if (pot > 1e-12) {
+    let x = bx0;
+    for (const [val, c] of [[eta, col('eta')], [red, 'var(--c-reductie_ks)'], [tek, 'var(--c-tekort_vocht)']]) {
+      const w = bw * Math.max(0, val) / pot;
+      if (w > 0.5) st(el('rect', { x, y: by, width: Math.max(0, w - 2), height: 12, rx: 3 }, sp), { fill: c });
+      x += w;
+    }
+  } else st(el('rect', { x: bx0, y: by, width: bw, height: 12, rx: 3, 'stroke-dasharray': '3 3', fill: 'none' }, sp), { stroke: 'var(--muted)' });
+  el('text', { x: bx0, y: by + 28, class: 'val' }, sp, ksEff == null ? 'ks –  (no potential ET)' : `ks ${ksEff.toFixed(2)} · ETa ${Math.round(100 * relEt)}% of potential`);
+  el('text', { x: bx0, y: by + 43, class: 'lbl' }, sp, `moisture stress −${fmtU(red)}`);
+  el('text', { x: bx0, y: by + 58, class: 'lbl' }, sp, `storage exhausted −${fmtU(tek)}`);
+  el('rect', { x: bx0 - 4, y: 54, width: bw + 8, height: by + 64 - 54, fill: 'transparent' }, sp);
+  sp.addEventListener('mousemove', ev => showTip(`<div class="tt-h">Crop moisture stress · ${per}</div><table>
+    <tr><td>${swatch(col('eta'))}Actual ETa</td><td class="v">${fmtU(eta)}</td></tr>
+    <tr><td>${swatch('var(--c-reductie_ks)')}Reduction by moisture stress, Epot·Kc·(1 − ks)</td><td class="v">${fmtU(red)}</td></tr>
+    <tr><td>${swatch('var(--c-tekort_vocht)')}Storage exhausted (tekort_vocht)</td><td class="v">${fmtU(tek)}</td></tr>
+    <tr><td>Potential (Epot × Kc), full bar</td><td class="v">${fmtU(pot)}</td></tr>
+    <tr><td>Effective ks</td><td class="v">${ksEff == null ? '–' : ksEff.toFixed(3)}</td></tr></table>
+    <div class="muted small">Vegetation colour and height in the diagram follow ks.</div>`, ev));
+  sp.addEventListener('mouseleave', hideTip);
 
   // --- arrows
   for (const a of ARROWS) {
@@ -435,8 +479,8 @@ function balanceTable(v) {
       + `<tr class="sum ${ok ? 'ok' : 'bad'}"><td>Residual (in − out − ΔS)</td><td><span class="stat"><span class="ico">${ok ? '✓' : '✗'}</span>${fmtRes(r)}</span></td></tr>`;
   };
   // whole profile (zone 1 + zone 2; internal fluxes cancel)
-  const extIn = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'kwel'];
-  const extOut = ['eta', 'afvoer_spoeling_bypass', 'overstort2', 'wegzijging'];
+  const extIn = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'kwel'];
+  const extOut = ['eta', 'overstort2', 'wegzijging'];
   const ti = sum(extIn.map(k => periodVal(v, k))), to = sum(extOut.map(k => periodVal(v, k)));
   const s1 = periodStore(v, 1), s2 = periodStore(v, 2), ds = (s1.e - s1.b) + (s2.e - s2.b);
   const r = ti - to - ds, ok = Math.abs(r) <= 2 * v.tol * (S.year ? ND : 1);
@@ -444,8 +488,8 @@ function balanceTable(v) {
     + zone(1, Z1_IN, Z1_OUT, 'Zone 1 · root zone')
     + zone(2, Z2_IN, Z2_OUT, 'Zone 2 · groundwater zone')
     + `<tr class="zone"><td colspan="2">Whole profile (zone 1 + 2)</td></tr>
-       <tr><td>External in (P + irrigation + flushing + kwel)</td><td>+${fmt(ti)}</td></tr>
-       <tr><td>External out (ETa + bypass + overflow + wegzijging)</td><td>−${fmt(to)}</td></tr>
+       <tr><td>External in (P + irrigation + kwel)</td><td>+${fmt(ti)}</td></tr>
+       <tr><td>External out (ETa + overflow + wegzijging)</td><td>−${fmt(to)}</td></tr>
        <tr><td>ΔS zone 1 + zone 2</td><td>${ds >= 0 ? '+' : ''}${fmt(ds)}</td></tr>
        <tr class="sum ${ok ? 'ok' : 'bad'}"><td>Residual</td><td><span class="stat"><span class="ico">${ok ? '✓' : '✗'}</span>${fmtRes(r)}</span></td></tr>
        <tr class="zone"><td colspan="2">Evapotranspiration: ETa = Epot·Kc·ks − tekort</td></tr>
@@ -454,8 +498,10 @@ function balanceTable(v) {
        <tr><td>${swatch(col('tekort_vocht'))}Storage exhausted <span class="muted small">tekort_vocht</span></td><td>−${fmt(periodVal(v, 'tekort_vocht'))}</td></tr>
        <tr class="sum"><td>Actual (ETa)</td><td>${fmt(periodVal(v, 'eta'))}</td></tr>
        <tr class="zone"><td colspan="2">Exchange with surface water</td></tr>
-       <tr><td>${swatch(col('aanvoer_opp'))}Supplied (aanvoer_opp + doorspoeling)</td><td>${fmt(periodVal(v, 'aanvoer_ow'))}</td></tr>
-       <tr><td>${swatch(col('overstort2'))}Discharged <span class="muted small">water_afgevoerd</span></td><td>${fmt(periodVal(v, 'water_afgevoerd'))}</td></tr>
+       ${row('aanvoer_opp', '')}${row('doorspoeling', '')}
+       <tr class="sum"><td>Supplied (aanvoer_opp + doorspoeling)</td><td>${fmt(periodVal(v, 'aanvoer_ow'))}</td></tr>
+       ${row('overstort2', '')}${row('afvoer_spoeling_bypass', '')}
+       <tr class="sum"><td>Discharged <span class="muted small">water_afgevoerd</span></td><td>${fmt(periodVal(v, 'water_afgevoerd'))}</td></tr>
        <tr class="sum"><td>Net discharge (afgevoerd − aangevoerd)</td><td>${fmt(periodVal(v, 'water_afgevoerd') - periodVal(v, 'aanvoer_ow'))}</td></tr>
        </tbody></table>`;
   $('bal-period').textContent = S.year ? 'the whole year' : `${dekLabel(S.dek)} (dekade ${S.dek})`;

@@ -4,10 +4,13 @@ The model output (``data/4-output/uitvoer_*.xlsx``, sheet ``Profiel_per_dekade``
 holds, per profile (bodemtype|landgebruik|beheer) and per dekade (36 per year),
 the storages of two zones and the fluxes between them:
 
-    zone 1 (root zone)        in : neerslag + beregening + doorspoeling + capillaire_opstijging
-                              out: eta + percolatie + afvoer_spoeling_bypass
+    zone 1 (root zone)        in : neerslag + beregening + capillaire_opstijging
+                              out: eta + percolatie
     zone 2 (groundwater zone) in : percolatie + kwel
                               out: capillaire_opstijging + overstort2 + |wegzijging|
+
+The flushing terms (``doorspoeling`` supply, ``afvoer_spoeling_bypass`` discharge) act on the
+surface water only and are not part of the soil balance.
 
 ``wegzijging`` is stored negative (LHM convention). ``beregening`` is split into
 ``aanvoer_opp`` (surface water) and ``aanvoer_gw`` (groundwater); the groundwater
@@ -49,9 +52,8 @@ OTHER = ["ks"]
 
 # Terms of each zone balance: (column, sign). Residual = sum(sign*flux) - dS.
 ZONE1_TERMS = [
-    ("neerslag", +1), ("beregening", +1), ("doorspoeling", +1),
+    ("neerslag", +1), ("beregening", +1),
     ("capillaire_opstijging", +1), ("eta", -1), ("percolatie", -1),
-    ("afvoer_spoeling_bypass", -1),
 ]
 ZONE2_TERMS = [
     ("percolatie", +1), ("kwel", +1), ("wegzijging", +1),  # wegzijging <= 0
