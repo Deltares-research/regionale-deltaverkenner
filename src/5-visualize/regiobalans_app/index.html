@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regional water balance - regionale deltaverkenner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="topbar">
+    <div class="brand">
+      <h1>Regional water balance</h1>
+      <span class="sub" id="dataset-meta"></span>
+    </div>
+    <label class="ctl">Scenario
+      <select id="scenario"></select>
+    </label>
+    <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
+      <button data-unit="mm" class="on" role="radio" aria-checked="true" title="mm over the computed area of the region">mm</button>
+      <button data-unit="mmd" role="radio" aria-checked="false" title="Rate: divided by the days of the dekade or period (third dekade = day 21 to month end)">mm/d</button>
+      <button data-unit="m3" role="radio" aria-checked="false">m³</button>
+      <button data-unit="m3s" role="radio" aria-checked="false" title="Rate: m³ divided by the seconds of the dekade or period. Storages stay in m³.">m³/s</button>
+    </div>
+    <div id="ow-pill" class="status-pill est-pill"><span class="ico">⚠</span>Open water: preliminary estimate</div>
+    <div id="global-status" class="status-pill" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="region" class="on">Region</button>
+    <button role="tab" data-tab="compare">Compare regions</button>
+    <button role="tab" data-tab="profiles">Profiles</button>
+    <button role="tab" data-tab="checks">Checks</button>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="card-h">
+        <h2>Deelregio</h2>
+        <label class="ctl inline small">Map <select id="map-var"></select></label>
+      </div>
+      <div id="map" class="map"></div>
+      <div id="map-legend" class="map-legend"></div>
+      <div class="muted small" id="map-note"></div>
+      <ul id="region-list" class="plist" role="listbox" aria-label="Regions"></ul>
+    </aside>
+
+    <main>
+      <div class="timebar card">
+        <button id="play" class="btn" aria-label="Play">▶</button>
+        <input id="dekade" type="range" min="1" max="36" value="19" aria-label="Dekade">
+        <span id="dekade-label" class="dek-label"></span>
+        <div class="seg" id="cum-seg" role="radiogroup" aria-label="Values">
+          <button data-cum="0" class="on" role="radio" aria-checked="true" title="Values of the dekade itself">Per dekade</button>
+          <button data-cum="1" role="radio" aria-checked="false" title="Running totals from 1 January">Cumulative</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="year-mode" checked> Whole year</label>
+      </div>
+
+      <!-- ============ REGION ============ -->
+      <section id="tab-region" class="tab on">
+        <div class="title-row">
+          <h2 id="region-title"></h2>
+          <div class="muted" id="region-sub"></div>
+        </div>
+
+        <div class="grid-2 wide-left">
+          <div class="card">
+            <div class="card-h">
+              <h3>Conceptual regional water balance</h3>
+              <span class="muted" id="concept-note"></span>
+            </div>
+            <div id="concept"></div>
+            <div id="ow-note" class="est-note"></div>
+            <div class="muted small">The summary output holds no storages, so the soil column (root zone + groundwater zone)
+              is drawn without water levels. Its storage change ΔS closes the balance: inputs − outputs. Water level
+              management (<i>peil</i>) supplies surface water to the groundwater zone; irrigation is applied on the surface;
+              irrigation from groundwater is an external source (not withdrawn from the groundwater zone). The surface water
+              box sums the demand on surface water (irrigation + peil) and the discharge into it. Top left: potential crop ET
+              (Epot × Kc) split into actual ETa and the ET deficit. Arrow width scales with the flux (reference: largest flux in the chosen period).</div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>Balance for <span id="bal-period"></span></h3></div>
+            <div id="balance-table"></div>
+          </div>
+        </div>
+
+        <div class="card"><div class="card-h"><h3>Soil column fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change ΔS</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-bal"></div><div class="chart" id="ch-bal"></div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Water demand by source <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-dem"></div><div class="chart" id="ch-dem"></div></div>
+          <div class="card"><div class="card-h"><h3>Surface water exchange <span class="per-lbl"></span>: discharge up, supply down; line = net discharge</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-sw"></div><div class="chart" id="ch-sw"></div></div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Evapotranspiration <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-et"></div><div class="chart" id="ch-et"></div></div>
+          <div class="card"><div class="card-h"><h3>Soil water storage relative to 1 January (from ΔS)</h3><span class="muted sto-lbl"></span></div><div class="chart" id="ch-sto"></div>
+            <div class="muted small">Running sum of ΔS: the change of storage in the root zone and groundwater zone together since the start of the year.</div></div>
+        </div>
+
+        <details class="card">
+          <summary><h3 class="inline">Data table (all dekaden)</h3> <button class="btn small" id="csv">Download CSV</button></summary>
+          <div id="data-table" class="scroll-x"></div>
+        </details>
+      </section>
+
+      <!-- ============ COMPARE ============ -->
+      <section id="tab-compare" class="tab">
+        <div class="card">
+          <div class="card-h">
+            <h3 id="cmp-title"></h3>
+            <label class="ctl inline">Quantity <select id="cmp-var"></select></label>
+          </div>
+          <p class="muted small">All regions of the scenario for the period in the time bar, sorted by value. Click a bar to open that region.</p>
+          <div id="ch-compare"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>All terms per region · <span id="cmp-period"></span></h3>
+            <span><span class="muted unit-lbl"></span> <button class="btn small" id="csv-cmp">Download CSV</button></span></div>
+          <div id="cmp-table" class="scroll-x"></div>
+        </div>
+      </section>
+
+      <!-- ============ PROFILES ============ -->
+      <section id="tab-profiles" class="tab">
+        <div class="card filters">
+          <h3 id="prof-title"></h3>
+          <label class="ctl">Soil type <select id="f-bodemtype"></select></label>
+          <label class="ctl">Land use <select id="f-landgebruik"></select></label>
+          <label class="ctl">Management <select id="f-beheer"></select></label>
+          <span class="muted small" id="prof-sel"></span>
+        </div>
+        <div class="card"><div class="card-h"><h3 id="prof-ch-title"></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-prof"></div><div class="chart" id="ch-prof"></div>
+          <div class="muted small">Per profile the output only has the total supply (irrigation from surface water or groundwater, plus peil supply, by management type) and the discharge. Click a row below to show one profile; click it again for the selection.</div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Supply by land use · <span class="prd-lbl"></span></h3><span class="muted unit-lbl"></span></div><div id="ch-lu"></div></div>
+          <div class="card"><div class="card-h"><h3>Supply by management · <span class="prd-lbl"></span></h3><span class="muted unit-lbl"></span></div><div id="ch-mg"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Profiles · <span class="prd-lbl"></span></h3><span><span class="muted unit-lbl"></span> <button class="btn small" id="csv-prof">Download CSV</button></span></div>
+          <div id="prof-table" class="scroll-x"></div></div>
+      </section>
+
+      <!-- ============ CHECKS ============ -->
+      <section id="tab-checks" class="tab">
+        <div class="card">
+          <h3>Consistency checks per region (run on export, Python)</h3>
+          <p class="muted small">The summary output has no storages, so the balance cannot be tested for closure; ΔS is its closing term.
+            The checks test the internal consistency of the files: regional supply (opp + GW + peil) and discharge equal the sum
+            over the profiles in every dekade, the profile areas add up to the computed area, signs and ET bounds.</p>
+          <div id="checks-table" class="scroll-x"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

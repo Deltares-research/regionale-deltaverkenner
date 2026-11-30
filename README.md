@@ -36,6 +36,46 @@ This writes `dist/waterbalance_inspector/`, which contains:
 
 Copy that folder, or just the HTML file, to the users.
 
+The inspector reads the *full* model output (`data/4-output/uitvoer_volledig_*.xlsx`, with the long table
+`Profiel_per_dekade` of storages and fluxes per profile).
+
+Regional water balance
+----------------------
+
+Interactive web app for the *summary* model output of all deelregio's
+(`data/4-output/uitvoer_<scenario>_<Deelregio>.xlsx`: sheets `Regio_per_dekade` and `Profielen`).
+
+    python src/5-visualize/regiobalans_app/serve.py --export
+
+This exports the Excel output with `src/4-analyze/regiobalans.py` to
+`data/5-visualization/regiobalans/regiobalans.json`, runs the consistency checks and opens the app.
+The map of the deelregio's is `ZW_deelregios.shp` from the DPZW project
+(copied to `data/1-external/ZW_deelregios/`; the exporter falls back to `../dpzw/data/1-external/gis/`).
+
+- **Region**: map of the deelregio's coloured by a chosen quantity (click to select a region, or all regions),
+  a conceptual figure of the regional balance (precipitation, ETa, kwel, wegzijging, irrigation from surface
+  water and groundwater, water level management supply (*peil*) to the groundwater zone, discharge, and the
+  demand on surface water), the balance table, and charts per dekade.
+  The summary output has no storages: the storage change of the soil column (root zone + groundwater zone)
+  closes the balance, ΔS = P + irrigation (sw + gw) + peil + kwel − ETa − discharge − |wegzijging|
+  (verified against the full output, `tests/test_regiobalans.py`).
+- **Compare regions**: any term for all regions, plus a table of all terms (CSV download).
+- **Profiles**: supply and discharge per profile (soil type × land use × management), grouped by land use and management.
+- **Checks**: regional supply (opp + GW + peil) and discharge equal the sum over the profiles, areas, signs, ET bounds.
+
+**Open water (PRELIMINARY ESTIMATE, not model output):** the output has no open water terms yet. For checking,
+`regiobalans.py` adds an estimate (`OW_FRACTION`, `OW_EVAP_SOURCE`, `OW_EVAP_FACTOR`): open water = 10% of the
+computed area (on top of the soil profiles), precipitation on it = Prec, evaporation = EPot (meteo) × 1.0, and the
+demand for level management = max(0, E − P) per dekade. The app marks these terms everywhere (⚠, *, dashed, CSV
+columns `*_PRELIM_ESTIMATE`). Replace with the model's open water terms when available.
+
+Units mm (over the computed area), mm/d, m³ or m³/s (m³ divided by the seconds of the dekade or period;
+the storage stays in m³); per dekade, cumulative or whole year, as in the inspector.
+URL parameters: `?regio=17&unit=m3s&scenario=baseline` (unit mm, mmd, m3 or m3s), tab as `#region`, `#compare`, `#profiles`, `#checks`.
+
+Offline version: `python src/5-visualize/regiobalans_app/build_standalone.py --export` writes `dist/regiobalans/`
+(`regiobalans.html` with all data built in, plus `start_regiobalans.bat`).
+
 Project Organization
 --------------------
 

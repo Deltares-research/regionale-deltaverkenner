@@ -1,6 +1,6 @@
 """Read the regional water balance model output and check water balance closure.
 
-The model output (``data/4-output/uitvoer_*.xlsx``, sheet ``Profiel_per_dekade``)
+The model output (``data/4-output/uitvoer_volledig_*.xlsx``, sheet ``Profiel_per_dekade``)
 holds, per profile (bodemtype|landgebruik|beheer) and per dekade (36 per year),
 the storages of two zones and the fluxes between them:
 
@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 REPO = Path(__file__).resolve().parents[2]
-DEFAULT_INPUT_GLOB = "uitvoer_*.xlsx"
+DEFAULT_INPUT_GLOB = "uitvoer_volledig_*.xlsx"  # full output; the summary files go to regiobalans.py
 DEFAULT_INPUT_DIR = REPO / "data" / "4-output"
 DEFAULT_OUT_DIR = REPO / "data" / "5-visualization" / "waterbalance"
 SHEET = "Profiel_per_dekade"

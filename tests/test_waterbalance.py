@@ -12,7 +12,7 @@ sys.path.insert(0, str(REPO / "src" / "4-analyze"))
 
 import waterbalance as wb  # noqa: E402
 
-FILES = sorted(p for p in (REPO / "data" / "4-output").glob("uitvoer_*.xlsx") if not p.name.startswith("~$"))
+FILES = sorted(p for p in (REPO / "data" / "4-output").glob(wb.DEFAULT_INPUT_GLOB) if not p.name.startswith("~$"))
 
 
 @unittest.skipUnless(FILES, "no model output in data/4-output")
