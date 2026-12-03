@@ -74,7 +74,8 @@
             <div class="muted small">Box heights are proportional to the storage capacity of each zone, on one shared scale
               (capacity = largest storage in the year, which equals smax: every profile percolates and overflows at some point;
               for a selection the area-weighted mean capacity). Blue fill = storage at the end of the period, dashed line =
-              storage at the start. Crop moisture stress (top left): the bar is potential ET (Epot × Kc), split into actual ETa,
+              storage at the start, long dashes (single dekade) = storage just before ET, after rain, capillary rise and sprinkling;
+              dotted = critical level (ks &lt; 1 below it, derived from the output). Crop moisture stress (top left): the bar is potential ET (Epot × Kc), split into actual ETa,
               the reduction by moisture stress and the deficit from exhausted storage; the vegetation wilts as ks drops.
               The flushing terms only pass through the surface water. With open water in the output, the surface water box
               is the open water bucket(s) the profiles drain to (peilbeheerd for '+ peil'), with its precipitation, evaporation
@@ -88,12 +89,14 @@
         </div>
 
         <div class="grid-2">
-          <div class="card"><div class="card-h"><h3>Storage zone 1 (root zone)</h3><span class="muted sto-lbl"></span></div><div class="chart" id="ch-s1"></div></div>
+          <div class="card"><div class="card-h"><h3>Storage zone 1 (root zone)</h3><span class="muted sto-lbl"></span></div><div class="legend" id="lg-s1"></div><div class="chart" id="ch-s1"></div>
+            <div class="muted small">Within a dekade the model adds rain (the excess percolates), capillary rise and sprinkling (up to smax1), then takes ETa.
+              The line before ET is the storage at that moment; the end-of-dekade storage is after ET.</div></div>
           <div class="card"><div class="card-h"><h3>Storage zone 2 (groundwater zone)</h3><span class="muted sto-lbl"></span></div><div class="chart" id="ch-s2"></div></div>
         </div>
         <div class="card"><div class="card-h"><h3>Zone 1 fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z1"></div><div class="chart" id="ch-z1"></div></div>
         <div class="card"><div class="card-h"><h3>Zone 2 fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z2"></div><div class="chart" id="ch-z2"></div></div>
-        <div class="card"><div class="card-h"><h3>Surface water exchange <span class="per-lbl"></span>: discharged to surface water up, supplied from it down; line = net discharge</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-sw"></div><div class="chart" id="ch-sw"></div></div>
+        <div class="card"><div class="card-h"><h3><span id="sw-title">Surface water exchange</span> <span class="per-lbl"></span><span id="sw-sub"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-sw"></div><div class="chart" id="ch-sw"></div></div>
         <div class="grid-2">
           <div class="card"><div class="card-h"><h3>Evapotranspiration <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-et"></div><div class="chart" id="ch-et"></div></div>
           <div class="card"><div class="card-h"><h3>Moisture stress factor ks (1 = no stress)</h3><span class="muted">-</span></div><div class="chart" id="ch-ks"></div></div>

@@ -21,7 +21,9 @@ setYear(2018);
 /* flux catalogue - label (English) + original column name. Colours are CSS vars --c-<key>. */
 const OW_NOTE = "Open water (sheet Open_water) of the bucket(s) the selection belongs to; for a subset of a bucket's profiles a share pro rata to land area. mm = per m² of the selection's land area.";
 /* open water terms shown in the conceptual figure (v.s.ow_<key>) */
-const OW_FIG = ['neerslag', 'verdamping', 'verdamping_pot', 'kwel', 'wegzijging', 'extern', 'afvoer'];
+const OW_FIG = ['neerslag', 'verdamping', 'verdamping_pot', 'kwel', 'wegzijging', 'extern', 'afvoer', 'voorraad_begin', 'voorraad_eind'];
+/* land terms exchanged with the open water, summed over all profiles of a bucket (v.s.owl_<key>) */
+const OW_LAND = ['overstort2', 'afvoer_spoeling_bypass', 'aanvoer_opp', 'aanvoer_peil', 'doorspoeling'];
 const FLUX = {
   neerslag: { label: 'Precipitation' },
   aanvoer_opp: { label: 'Irrigation from surface water', short: 'Irrigation (sw)' },
@@ -136,6 +138,9 @@ function buildView(profs, unit) {
   // ETa = Epot·Kc·ks − tekort_vocht (checked on export), so the ET gap Epot·Kc − ETa splits into
   // a moisture-stress reduction Epot·Kc·(1 − ks) and tekort_vocht (zone 1 storage exhausted).
   // Written as a linear combination so it aggregates correctly over profiles.
+  // zone 1 storage just before ET: begin + precipitation − percolation + capillary rise + sprinkling.
+  // The model refills to smax1 at this moment when sprinkling; the storages at the dekade ends are after ET.
+  v.s.voorraad1_voor_et = v.s.voorraad1_begin.map((x, i) => x + v.s.neerslag[i] - v.s.percolatie[i] + v.s.capillaire_opstijging[i] + v.s.beregening[i]);
   v.s.reductie_ks = v.s.epot_x_kc.map((x, i) => x - v.s.eta[i] - v.s.tekort_vocht[i]);
   v.s.aanvoer_ow = v.s.aanvoer_opp.map((x, i) => x + v.s.aanvoer_peil[i] + v.s.doorspoeling[i]);
   // open water (Open_water sheet, m3 per bucket): every profile drains to one bucket (peilklasse); the
@@ -143,6 +148,7 @@ function buildView(profs, unit) {
   v.owShare = [];
   if (S.data.open_water) {
     for (const k of OW_FIG) v.s['ow_' + k] = new Array(ND).fill(0);
+    for (const k of OW_LAND) v.s['owl_' + k] = new Array(ND).fill(0);
     for (const b of S.data.open_water) {
       const landB = sum(S.data.profiles.filter(p => p.peilklasse === b.klasse).map(p => p.area_m2));
       const selB = sum(profs.filter(p => p.peilklasse === b.klasse).map(p => p.area_m2));
@@ -150,6 +156,9 @@ function buildView(profs, unit) {
       const f = selB / landB, toU = m3 => f * m3 * (unit !== 'm3' ? 1000 / A : 1);
       v.owShare.push({ klasse: b.klasse, f, area: f * b.area_m2 });
       for (const k of OW_FIG) for (let i = 0; i < ND; i++) v.s['ow_' + k][i] += toU(b.series[k][i]);
+      // the land side of the same share: the bucket's own profiles x f, so the open water balance closes
+      for (const p of S.data.profiles) if (p.peilklasse === b.klasse)
+        for (const k of OW_LAND) for (let i = 0; i < ND; i++) v.s['owl_' + k][i] += toU((p.series[k]?.[i] ?? 0) * p.area_m2 / 1000);
     }
   }
   // storage capacity per zone: largest storage of each profile in the year. Every profile percolates
@@ -158,6 +167,11 @@ function buildView(profs, unit) {
   for (const z of [1, 2]) {
     const c = sum(profs.map(p => Math.max(...p.series[`voorraad${z}_begin`], ...p.series[`voorraad${z}_einde`]) * p.area_m2));
     v.cap[z] = unit !== 'm3' ? c / A : c / 1000;
+  }
+  // critical level of zone 1 (ks < 1 below it): crit_frac x smax1, aggregated like the capacity
+  if (profs.every(p => p.crit_frac != null)) {
+    const c = sum(profs.map(p => p.crit_frac * Math.max(...p.series.voorraad1_begin, ...p.series.voorraad1_einde) * p.area_m2));
+    v.crit1 = unit !== 'm3' ? c / A : c / 1000;
   }
   // independent closure computation from the exported values
   const s = v.s;
@@ -476,6 +490,19 @@ function drawConcept(v) {
     line(1, `capacity ${fmtS(cap)}`, 'lbl');
     line(2, `${fmtS(sb.e)} · ${Math.round(100 * sb.e / cap)}% full`, 'val');
     line(3, `ΔS ${sb.e - sb.b >= 0 ? '+' : ''}${fmtU(rateP(sb.e - sb.b))}`, 'lbl');
+    if (z !== 1) return;
+    const yOf = x => y1 - Math.max(0, Math.min(1, x / cap)) * H;
+    if (v.crit1 != null) {
+      const yc = yOf(v.crit1);
+      st(el('line', { x1: G.cx0, x2: G.cx1, y1: yc, y2: yc, 'stroke-width': 1.5, 'stroke-dasharray': '2 3' }, svg), { stroke: 'var(--c-reductie_ks)' });
+      el('text', { x: G.cx0 + 6, y: yc - 3, class: 'lbl' }, svg, `critical ${fmtS(v.crit1)}`);
+    }
+    // the state before ET is only defined for one dekade
+    if (!S.year && !S.cum) {
+      const pre = v.s.voorraad1_voor_et[S.dek - 1], yp = yOf(pre);
+      st(el('line', { x1: G.cx0, x2: G.cx1, y1: yp, y2: yp, 'stroke-width': 2, 'stroke-dasharray': '6 3' }, svg), { stroke: 'var(--c-storage-pre)' });
+      el('text', { x: G.cx1 - 6, y: yp - 3, 'text-anchor': 'end', class: 'lbl' }, svg, `before ET ${fmtS(pre)}`);
+    }
   };
   zone(1, G.surf, G.z1b, 'var(--soil1)', 'Zone 1 · root zone');
   zone(2, G.z2t, G.z2b, 'var(--soil2)', 'Zone 2 · groundwater');
@@ -635,7 +662,14 @@ function renderInspect() {
   safe('balance table', () => balanceTable(v));
 
   // storages and ks are states: never accumulated
-  timeChart($('ch-s1'), { lines: [{ label: 'Storage zone 1, end of dekade', color: col('storage'), values: v.s.voorraad1_einde }], height: 180, state: true, tipFmt: fmtS });
+  const s1 = [
+    { label: 'Before ET (after rain, capillary rise and sprinkling)', color: 'var(--c-storage-pre)', values: v.s.voorraad1_voor_et },
+    { label: 'End of dekade (after ET)', color: col('storage'), values: v.s.voorraad1_einde },
+    { label: 'Capacity (smax1)', color: 'var(--text-secondary)', values: new Array(ND).fill(v.cap[1]), dash: true },
+  ];
+  if (v.crit1 != null) s1.push({ label: 'Critical level: moisture stress (ks < 1) below it', color: col('reductie_ks'), values: new Array(ND).fill(v.crit1), dash: true });
+  legend('lg-s1', s1.map(s => ({ label: s.label, color: s.color, kind: s.dash ? 'ln dash' : 'ln' })));
+  timeChart($('ch-s1'), { lines: s1, height: 200, state: true, tipFmt: fmtS, domain: [0, v.cap[1] * 1.05] });
   timeChart($('ch-s2'), { lines: [{ label: 'Storage zone 2, end of dekade', color: col('storage'), values: v.s.voorraad2_einde }], height: 180, state: true, tipFmt: fmtS });
 
   const mk = k => ({ key: k, label: fname(k), color: col(k), values: toChart(v.s[k].map((_, i) => fluxAt(v, k, i))) });
@@ -663,7 +697,11 @@ function renderInspect() {
     values: toChart(v.s.water_afgevoerd.map((x, i) => x - v.s.aanvoer_ow[i])) };
   legend('lg-sw', [...swOut.map(k => ({ label: `+ ${fname(k)}`, color: col(k) })), ...swIn.map(k => ({ label: `− ${fname(k)}`, color: col(k) })),
     { label: net.label, color: net.color, kind: 'ln' }], [...SW_OUT, ...SW_IN].filter(k => !active(v, k)));
-  timeChart($('ch-sw'), { pos: swOut.map(mk), neg: swIn.map(mk), lines: [net], height: 230, zero: true });
+  if (!v.owShare.length) {
+    $('sw-title').textContent = 'Surface water exchange';
+    $('sw-sub').textContent = ': discharged to surface water up, supplied from it down; line = net discharge';
+    timeChart($('ch-sw'), { pos: swOut.map(mk), neg: swIn.map(mk), lines: [net], height: 230, zero: true });
+  } else safe('open water chart', () => openWaterChart(v));
 
   const et = [
     { label: 'Potential (Epot × Kc)', color: col('eta'), values: toChart(v.s.epot_x_kc), dash: true },
@@ -693,7 +731,45 @@ function renderInspect() {
   dataTable(v);
 }
 
-const TABLE_COLS = ['voorraad1_begin', 'voorraad1_einde', 'voorraad2_begin', 'voorraad2_einde', 'neerslag', 'epot_x_kc', 'eta',
+/* open water balance of the bucket(s) of the selection (pro rata for a subset): in up, out down, dot = ΔS.
+   doorspoeling comes from outside the region to the land and reaches the open water through the bypass,
+   so it is drawn as a reference line, not as a term of the open water balance. */
+function openWaterChart(v) {
+  const s = v.s;
+  const T = (k, label, color) => ({ k, label, color, values: s[k] });
+  const ins = [
+    T('owl_overstort2', 'Overflow zone 2 from the land', col('overstort2')),
+    T('owl_afvoer_spoeling_bypass', 'Flushing water from the land (bypass)', col('afvoer_spoeling_bypass')),
+    T('ow_neerslag', 'Precipitation on open water', col('ow_neerslag')),
+    T('ow_kwel', 'Kwel into open water', col('ow_kwel')),
+    T('ow_extern', 'Inlet from outside the region (extern)', col('ow_extern')),
+  ];
+  const outs = [
+    T('owl_aanvoer_opp', 'Supply to the land: irrigation (aanvoer opp)', col('aanvoer_opp')),
+    T('owl_aanvoer_peil', 'Supply to the land: level management (aanvoer peil)', col('aanvoer_peil')),
+    T('ow_verdamping', 'Open water evaporation', col('ow_verdamping')),
+    T('ow_wegzijging', 'Wegzijging from open water', col('ow_wegzijging')),
+    T('ow_afvoer', 'Discharge out of the region (afvoer)', col('ow_afvoer')),
+  ];
+  const act = t => t.values.some(x => Math.abs(x) > 1e-12);
+  const ai = ins.filter(act), ao = outs.filter(act);
+  const dsArr = s.ow_voorraad_eind.map((x, i) => x - s.ow_voorraad_begin[i]);
+  const resArr = dsArr.map((d, i) => sum(ins.map(t => t.values[i])) - sum(outs.map(t => t.values[i])) - d);
+  const ser = t => ({ label: t.label, color: t.color, values: toChart(t.values) });
+  const ds = { label: S.cum ? 'ΔS open water since 1 January' : 'ΔS open water', color: 'var(--c-ds)', values: toChart(dsArr) };
+  const fl = { label: 'Flushing supply (doorspoeling), from outside to the land', color: col('doorspoeling'), values: toChart(s.owl_doorspoeling), dash: true };
+  const res = toChart(resArr);
+  const sub = v.owShare.map(o => `${o.klasse}${o.f < 0.9999 ? ` (${Math.round(100 * o.f)}% pro rata)` : ''}`).join(' + ');
+  $('sw-title').textContent = `Open water balance: ${sub}`;
+  $('sw-sub').textContent = ': in up, out down; dot = storage change';
+  legend('lg-sw', [...ai.map(t => ({ label: `+ ${t.label}`, color: t.color })), ...ao.map(t => ({ label: `− ${t.label}`, color: t.color })),
+    { label: ds.label, color: ds.color, kind: 'dot' }, { label: fl.label, color: fl.color, kind: 'ln dash' }],
+    [...ins, ...outs].filter(t => !act(t)).map(t => t.label));
+  timeChart($('ch-sw'), { pos: ai.map(ser), neg: ao.map(ser), dots: [ds], lines: [fl], height: 260, zero: true,
+    tipExtra: i => `<tr><td></td><td class="muted">residual</td><td class="v">${fmtRes(res[i])}</td></tr>` });
+}
+
+const TABLE_COLS = ['voorraad1_begin', 'voorraad1_voor_et', 'voorraad1_einde', 'voorraad2_begin', 'voorraad2_einde', 'neerslag', 'epot_x_kc', 'eta',
   'beregening', 'aanvoer_opp', 'aanvoer_gw', 'doorspoeling', 'capillaire_opstijging', 'percolatie', 'afvoer_spoeling_bypass',
   'aanvoer_peil', 'kwel', 'wegzijging', 'overstort2', 'water_afgevoerd', 'reductie_ks', 'tekort_vocht', 'ks'];
 function dataTable(v) {

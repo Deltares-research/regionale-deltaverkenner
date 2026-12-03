@@ -29,6 +29,7 @@
   --c-extern: #7a3fb0;
   --c-afvoer: #3b4f7a;
   --c-storage: #1c5cab;
+  --c-storage-pre: color-mix(in oklab, var(--c-storage) 45%, var(--surface-1));
   --c-ds: #0b0b0b;
   --c-zone1: #8a6a3b; --c-zone2: #1c5cab;
   --c-reductie_ks: #a3c99a; --c-tekort_vocht: #6b6a66;

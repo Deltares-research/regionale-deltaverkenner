@@ -137,6 +137,23 @@ def read_open_water(path: Path) -> pd.DataFrame | None:
     return ow.sort_values(["klasse", "dekade"]).reset_index(drop=True)
 
 
+def storage1_before_et(df: pd.DataFrame) -> pd.Series:
+    """Zone 1 storage (mm) just before evapotranspiration: within a dekade the model adds precipitation
+    (the excess above smax1 percolates), capillary rise and sprinkling, then takes ETa (flushing comes after ET)."""
+    return (df.voorraad1_begin_mm + df.neerslag_mm - df.percolatie_mm
+            + df.capillaire_opstijging_mm + df.beregening_mm)
+
+
+def critical_fraction(df: pd.DataFrame) -> pd.Series:
+    """Critical fraction of smax1 per profile, below which ks < 1, derived from ks = S / (fraction x smax1)
+    in dekaden with moisture stress but storage left. Profiles never stressed get the median of the others."""
+    smax1 = df.groupby("profiel").voorraad1_begin_mm.transform("max")
+    m = (df.ks > 1e-6) & (df.ks < 1 - 1e-6) & (df.tekort_vocht_mm < 1e-9)
+    f = (storage1_before_et(df)[m] / (df.ks[m] * smax1[m])).groupby(df.profiel[m]).median()
+    fill = float(f.median()) if len(f) else float("nan")
+    return f.reindex(df.profiel.unique()).fillna(fill)
+
+
 def zone_residuals(df: pd.DataFrame) -> pd.DataFrame:
     """Per-row residual (mm) of zone 1, zone 2 and the whole profile."""
     out = df[["profiel", "dekade"]].copy()
@@ -235,6 +252,7 @@ def run_checks(df: pd.DataFrame, tol: float = TOLERANCE_MM, ow: pd.DataFrame | N
 
 def to_json_payload(df: pd.DataFrame, meta: dict, source: Path, ow: pd.DataFrame | None = None) -> dict:
     res = zone_residuals(df)
+    crit = critical_fraction(df)
     profiles = []
     for pid, sub in df.groupby("profiel", sort=False):
         sub = sub.sort_values("dekade")
@@ -251,6 +269,8 @@ def to_json_payload(df: pd.DataFrame, meta: dict, source: Path, ow: pd.DataFrame
             "beheer": first.beheer,
             "peil": bool(is_peil(pd.Series([first.beheer])).iloc[0]),
             "area_m2": int(first.oppervlak_m2),
+            # ks = min(1, storage before ET / (crit_frac x smax1)); derived, not in the output
+            "crit_frac": None if np.isnan(crit[pid]) else round(float(crit[pid]), 4),
             "series": series,
             # residuals from full-precision data (the JSON is rounded to 1e-6)
             "residual_mm": {
