@@ -22,6 +22,12 @@
   --c-wegzijging: #e34948;
   --c-doorspoeling: #5f8fa8;
   --c-afvoer_spoeling_bypass: #9a8f84;
+  --c-aanvoer_peil: #0f8b8d;
+  --c-ow_neerslag: color-mix(in oklab, var(--c-neerslag) 60%, var(--surface-1)); --c-ow_verdamping: color-mix(in oklab, var(--c-eta) 60%, var(--surface-1));
+  --c-ow_kwel: color-mix(in oklab, var(--c-kwel) 60%, var(--surface-1)); --c-ow_wegzijging: color-mix(in oklab, var(--c-wegzijging) 60%, var(--surface-1));
+  --c-ow_extern: var(--c-extern); --c-ow_afvoer: var(--c-afvoer);
+  --c-extern: #7a3fb0;
+  --c-afvoer: #3b4f7a;
   --c-storage: #1c5cab;
   --c-ds: #0b0b0b;
   --c-zone1: #8a6a3b; --c-zone2: #1c5cab;
@@ -40,6 +46,7 @@
     --c-aanvoer_opp: #c98500; --c-aanvoer_gw: #e0b24a; --c-overstort2: #d55181;
     --c-eta: #0ca30c; --c-percolatie: #9085e9; --c-wegzijging: #e66767;
     --c-doorspoeling: #7fb0c9; --c-afvoer_spoeling_bypass: #a59b90;
+    --c-aanvoer_peil: #2bb3b5; --c-extern: #a77bd6; --c-afvoer: #8ea3cc;
     --c-storage: #6da7ec; --c-ds: #f0efec; --c-zone1: #c9a46a; --c-zone2: #6da7ec;
     --c-reductie_ks: #4f7a47; --c-tekort_vocht: #a8a69f;
     --soil1: #3a3328; --soil2: #2f281e; --aquifer: #262420; --water: rgba(57, 135, 229, 0.30); --water-line: #6da7ec;
@@ -165,3 +172,5 @@ details summary { cursor: pointer; display: flex; gap: 12px; align-items: center
 #concept .zone-t { fill: var(--text-primary); font-size: 14px; font-weight: 600; }
 #concept .flux:hover { filter: brightness(1.15); cursor: help; }
 #concept .zero { stroke: var(--muted); stroke-dasharray: 3 3; }
+
+[hidden] { display: none !important; }

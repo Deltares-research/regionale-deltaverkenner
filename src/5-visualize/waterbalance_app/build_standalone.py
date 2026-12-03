@@ -75,7 +75,7 @@ def main():
     if a.export or not (waterbalance.DEFAULT_OUT_DIR / "index.json").exists():
         rc = waterbalance.main([])
         if rc == 2:
-            sys.exit("No model output found in data/4-output.")
+            sys.exit("No model output found in data/4-output (or its dated folders).")
         if rc:
             print("WARNING: closure / consistency checks failed - the app shows details.")
     target = build(waterbalance.DEFAULT_OUT_DIR, a.out)

@@ -6,8 +6,12 @@ A short description of your project
 Water balance inspector
 -----------------------
 
-Interactive web app to inspect the regional water balance model output
-(`data/4-output/uitvoer_*.xlsx`) per profile (soil type × land use × management) per dekade.
+Interactive web app to inspect the regional water balance model output per profile
+(soil type × land use × management) per dekade, for every region in the newest delivery of full output.
+
+Model output is delivered in dated folders, `data/4-output/YYYYMMDD/`. The scripts read the newest folder
+that contains the kind of file they need (`src/4-analyze/model_output.py`): the inspector the newest folder
+with full output (`uitvoer_volledig_*`), the regional app the newest folder with summary output.
 
     python src/5-visualize/waterbalance_app/serve.py --export
 
@@ -22,6 +26,14 @@ This exports the Excel output to JSON (`data/5-visualization/waterbalance/`) wit
   for the model year 2018) or of the period; storages stay in mm. Per dekade or cumulative from 1 January.
 - **Closure check**: the Python checks, plus the annual balance and maximum residual per profile, recomputed in the browser.
 - **Compare profiles**: annual totals of any flux across profiles.
+- **Region & open water** (output with an `Open_water` sheet): balance of the whole region (all land profiles
+  plus the open water buckets *peilbeheerd* and *niet peilbeheerd*), water from outside the region
+  (aanvoer GW, extern, doorspoeling), the internal exchange land ↔ open water, and the balance per bucket.
+
+Switch regions with the *Region* selector; `#<tab>/<region>` in the URL (e.g. `#region/Kampereiland`) opens a
+tab of one region directly. Profiles with '+ peil' get `aanvoer_peil` (surface water topping zone 2 up to the
+target level) as an input of zone 2. The `_m3` columns of newer output are Excel formulas without cached
+values; the export recomputes them as mm × area / 1000.
 
 Closure tests: `python -m unittest discover tests`.
 
@@ -36,14 +48,14 @@ This writes `dist/waterbalance_inspector/`, which contains:
 
 Copy that folder, or just the HTML file, to the users.
 
-The inspector reads the *full* model output (`data/4-output/uitvoer_volledig_*.xlsx`, with the long table
-`Profiel_per_dekade` of storages and fluxes per profile).
+The inspector reads the *full* model output (`data/4-output/YYYYMMDD/uitvoer_volledig_*.xlsx`, with the long table
+`Profiel_per_dekade` of storages and fluxes per profile, and `Open_water`).
 
 Regional water balance
 ----------------------
 
 Interactive web app for the *summary* model output of all deelregio's
-(`data/4-output/uitvoer_<scenario>_<Deelregio>.xlsx`: sheets `Regio_per_dekade` and `Profielen`).
+(`data/4-output/YYYYMMDD/uitvoer_<scenario>_<Deelregio>.xlsx`: sheets `Regio_per_dekade` and `Profielen`).
 
     python src/5-visualize/regiobalans_app/serve.py --export
 

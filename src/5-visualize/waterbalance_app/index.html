@@ -13,8 +13,8 @@
       <h1>Water balance inspector</h1>
       <span class="sub" id="dataset-meta"></span>
     </div>
-    <label class="ctl">Dataset
-      <select id="dataset"></select>
+    <label class="ctl">Region
+      <select id="dataset" title="Regions in the newest model output folder (data/4-output/YYYYMMDD)"></select>
     </label>
     <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
       <button data-unit="mm" class="on" role="radio" aria-checked="true">mm</button>
@@ -28,6 +28,7 @@
     <button role="tab" data-tab="inspect" class="on">Inspect profile</button>
     <button role="tab" data-tab="closure">Closure check</button>
     <button role="tab" data-tab="compare">Compare profiles</button>
+    <button role="tab" data-tab="region">Region &amp; open water</button>
   </nav>
 
   <div class="layout">
@@ -35,22 +36,15 @@
       <h2>Filter</h2>
       <label class="ctl">Soil type <select id="f-bodemtype"></select></label>
       <label class="ctl">Land use <select id="f-landgebruik"></select></label>
-      <label class="ctl">Management <select id="f-beheer"></select></label>
+      <label class="ctl">Sprinkling <select id="f-beregening"></select></label>
+      <label class="ctl" title="Profiles with '+ peil' drain to and are supplied from the peilbeheerd open water bucket, the others from niet peilbeheerd">Level management <select id="f-peilklasse"></select></label>
       <h2>Profile <span class="muted" id="n-profiles"></span></h2>
       <ul id="profile-list" class="plist" role="listbox" aria-label="Profiles"></ul>
     </aside>
 
     <main>
-      <!-- ============ INSPECT ============ -->
-      <section id="tab-inspect" class="tab on">
-        <div class="title-row">
-          <div>
-            <h2 id="profile-title"></h2>
-            <div class="muted" id="profile-sub"></div>
-          </div>
-        </div>
-
-        <div class="timebar card">
+      <!-- period selector, shared by the inspect and region tabs -->
+      <div class="timebar card" id="timebar">
           <button id="play" class="btn" aria-label="Play">▶</button>
           <input id="dekade" type="range" min="1" max="36" value="19" aria-label="Dekade">
           <span id="dekade-label" class="dek-label"></span>
@@ -59,6 +53,15 @@
             <button data-cum="1" role="radio" aria-checked="false" title="Running totals from 1 January">Cumulative</button>
           </div>
           <label class="chk"><input type="checkbox" id="year-mode"> Whole year</label>
+        </div>
+
+      <!-- ============ INSPECT ============ -->
+      <section id="tab-inspect" class="tab on">
+        <div class="title-row">
+          <div>
+            <h2 id="profile-title"></h2>
+            <div class="muted" id="profile-sub"></div>
+          </div>
         </div>
 
         <div class="grid-2 wide-left">
@@ -73,7 +76,10 @@
               for a selection the area-weighted mean capacity). Blue fill = storage at the end of the period, dashed line =
               storage at the start. Crop moisture stress (top left): the bar is potential ET (Epot × Kc), split into actual ETa,
               the reduction by moisture stress and the deficit from exhausted storage; the vegetation wilts as ks drops.
-              The flushing terms only pass through the surface water. Arrow width scales with the flux size (reference: largest flux in the chosen period).</div>
+              The flushing terms only pass through the surface water. With open water in the output, the surface water box
+              is the open water bucket(s) the profiles drain to (peilbeheerd for '+ peil'), with its precipitation, evaporation
+              (dashed: potential), kwel, wegzijging, inlet from outside and discharge out of the region; for a subset of a
+              bucket's profiles a share pro rata to land area, in mm per m² of land. Arrow width scales with the flux size (reference: largest flux in the chosen period).</div>
           </div>
           <div class="card">
             <div class="card-h"><h3>Balance for <span id="bal-period"></span></h3></div>
@@ -110,7 +116,7 @@
         <div class="card">
           <div class="card-h"><h3>Annual balance per profile, recomputed in the browser</h3><span class="muted sto-lbl"></span></div>
           <p class="muted small">Zone 1 (the flushing terms act on the surface water only): neerslag + beregening + capillaire opstijging − ETa − percolatie −ΔS₁.
-            Zone 2: percolatie + kwel − |wegzijging| − capillaire opstijging − overstort₂ − ΔS₂.
+            Zone 2: percolatie + kwel + aanvoer peil − |wegzijging| − capillaire opstijging − overstort₂ − ΔS₂.
             Max |rest| is the largest residual of any single dekade. Click a row to inspect.</p>
           <div id="closure-table" class="scroll-x"></div>
         </div>
@@ -125,6 +131,39 @@
           </div>
           <p class="muted small">Profiles in the current filter, sorted by value. Click a bar to inspect that profile.</p>
           <div id="ch-compare"></div>
+        </div>
+      </section>
+
+      <!-- ============ REGION & OPEN WATER ============ -->
+      <section id="tab-region" class="tab">
+        <div id="region-none" class="card" hidden>
+          <h3>No open water in this output</h3>
+          <p class="muted">This model output has no <code>Open_water</code> sheet (older model version), so the balance of the
+            whole region cannot be shown. The soil balance of the profiles is in the other tabs.</p>
+        </div>
+        <div id="region-body">
+          <div class="title-row">
+            <div>
+              <h2>Whole region: land + open water</h2>
+              <div class="muted" id="region-sub"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-h"><h3>Region balance for <span class="reg-period"></span></h3></div>
+              <div id="region-table"></div>
+            </div>
+            <div class="card">
+              <div class="card-h"><h3>Open water per bucket for <span class="reg-period"></span></h3></div>
+              <div id="ow-table"></div>
+              <p class="muted small">Profiles with '+ peil' drain to and are supplied from the <b>peilbeheerd</b> bucket, which is kept at
+                its target level (inlet from outside the region when it runs short); the others use the <b>niet peilbeheerd</b> bucket,
+                which can run dry (extern is then the supply it could not deliver). Open water evaporation is Makkink × a factor.</p>
+            </div>
+          </div>
+          <div class="card"><div class="card-h"><h3>Region fluxes <span class="per-lbl"></span>: in from outside up, out of the region down; dot = storage change (land + open water)</h3><span class="muted reg-unit"></span></div><div class="legend" id="lg-reg"></div><div class="chart" id="ch-reg"></div></div>
+          <div class="card"><div class="card-h"><h3>Water from outside the region <span class="per-lbl"></span></h3><span class="muted reg-unit"></span></div><div class="legend" id="lg-ext"></div><div class="chart" id="ch-ext"></div></div>
+          <div id="ow-charts"></div>
         </div>
       </section>
     </main>

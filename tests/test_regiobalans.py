@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO / "src" / "4-analyze"))
 
 import regiobalans as rb  # noqa: E402
 
-FILES = sorted(p for p in rb.DEFAULT_INPUT_DIR.glob("uitvoer_*.xlsx") if rb.is_summary_file(p))
+FILES = rb.default_inputs()  # summary output of the newest dated folder in data/4-output
 
 
 @unittest.skipUnless(FILES, "no summary output in data/4-output")
@@ -52,18 +52,19 @@ class TestSummaryOutput(unittest.TestCase):
 class TestStorageChangeDefinition(unittest.TestCase):
     """On the full output the implied dS must equal the modelled storage change of zone 1 + 2."""
 
-    FULL = sorted(rb.DEFAULT_INPUT_DIR.glob("uitvoer_volledig_*.xlsx"))
+    import waterbalance as wb
+    FULL = wb.default_inputs()
 
     @unittest.skipUnless(FULL, "no full output in data/4-output")
     def test_against_full_output(self):
-        import waterbalance as wb
+        wb = self.wb
         for p in self.FULL:
             df, _ = wb.read_output(p)
             g = df.groupby("dekade")[[c for c in df if c.endswith("_m3")]].sum()
             ds_model = (g.voorraad1_einde_m3 + g.voorraad2_einde_m3 - g.voorraad1_begin_m3 - g.voorraad2_begin_m3).to_numpy()
             # summary terms rebuilt from the full output (flushing passes through the surface water only)
             s = {"prec": g.neerslag_m3, "aanvoer_opp": g.aanvoer_opp_m3, "aanvoer_gw": g.aanvoer_gw_m3,
-                 "aanvoer_peil": 0 * g.neerslag_m3, "kwel": g.kwel_m3, "wegzijging": g.wegzijging_m3,
+                 "aanvoer_peil": g.aanvoer_peil_m3, "kwel": g.kwel_m3, "wegzijging": g.wegzijging_m3,
                  "eact": g.eta_m3, "afvoer": g.overstort2_m3}
             s = {k: v.to_numpy() for k, v in s.items()}
             with self.subTest(file=p.name):

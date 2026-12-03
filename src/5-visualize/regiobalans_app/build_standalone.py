@@ -67,7 +67,7 @@ def main():
     if a.export or not data_file.exists():
         rc = regiobalans.main([])
         if rc == 2:
-            sys.exit("No model output found in data/4-output.")
+            sys.exit("No model output found in data/4-output (or its dated folders).")
         if rc:
             print("WARNING: consistency checks failed - the Checks tab shows details.")
     target = build(data_file, a.out)

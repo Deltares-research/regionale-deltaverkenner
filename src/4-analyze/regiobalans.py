@@ -1,6 +1,7 @@
 """Read the regional summary output of the water balance model and export it for the region app.
 
-The summary output (``data/4-output/uitvoer_<scenario>_<Deelregio>.xlsx``) has, per deelregio:
+The summary output (``uitvoer_<scenario>_<Deelregio>.xlsx``, read from the newest dated folder
+``data/4-output/YYYYMMDD`` that contains such files) has, per deelregio:
 
 * ``Regio_per_dekade``: per dekade (36 per year)
     - Prec, EPot (meteo), EPot (crop) = EPot x Kc, EAct in mm/dekade. Prec, EPot (crop) and EAct are
@@ -40,8 +41,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-REPO = Path(__file__).resolve().parents[2]
-DEFAULT_INPUT_DIR = REPO / "data" / "4-output"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import model_output  # noqa: E402
+
+REPO = model_output.REPO
+DEFAULT_INPUT_DIR = model_output.OUTPUT_ROOT
 DEFAULT_OUT_DIR = REPO / "data" / "5-visualization" / "regiobalans"
 OUT_NAME = "regiobalans.json"
 # map of the 21 deelregios (copied from the DPZW project, dpzw/data/1-external/gis/ZW_deelregios.shp)
@@ -75,6 +79,11 @@ BALANCE_OUT = ["eact", "afvoer"]  # plus |wegzijging| (stored negative)
 
 def is_summary_file(path: Path) -> bool:
     return path.suffix == ".xlsx" and not path.name.startswith(("~$", "uitvoer_volledig_"))
+
+
+def default_inputs() -> list[Path]:
+    """Summary output files of the newest dated folder in data/4-output that has any."""
+    return model_output.latest_files(lambda p: p.name.startswith("uitvoer_") and is_summary_file(p), DEFAULT_INPUT_DIR)
 
 
 def read_meta(xls: pd.ExcelFile) -> dict:
@@ -284,11 +293,11 @@ def export(paths: list[Path], out_dir: Path, shp: Path | None) -> list[CheckResu
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("xlsx", nargs="*", type=Path, help=f"summary output files (default: {DEFAULT_INPUT_DIR}/uitvoer_*.xlsx except uitvoer_volledig_*)")
+    ap.add_argument("xlsx", nargs="*", type=Path, help=f"summary output files (default: uitvoer_*.xlsx except uitvoer_volledig_* in the newest dated folder of {DEFAULT_INPUT_DIR})")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--regions", type=Path, help="shapefile of the deelregios (field Nummer, Naam)")
     a = ap.parse_args(argv)
-    paths = a.xlsx or sorted(p for p in DEFAULT_INPUT_DIR.glob("uitvoer_*.xlsx") if is_summary_file(p))
+    paths = a.xlsx or default_inputs()
     if not paths:
         print("No input files found.", file=sys.stderr)
         return 2
