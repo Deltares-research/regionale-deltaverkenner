@@ -42,6 +42,26 @@ const FLUX = {
   ow_demand: { label: 'Level management demand for open water evaporation, max(0, E − P) (prelim. estimate)', short: 'Open water demand*', est: true },
   sw_net: { label: 'Net discharge incl. open water, discharge + P − E − supply (prelim. estimate)', short: 'Net discharge incl. open water*', signed: true, est: true },
   ds: { label: 'Storage change soil column (ΔS = in − out)', short: 'ΔS', signed: true },
+  // LHM 4.3.3 water demand of the deelregio (reference, exporter: lhm.py); only the demand (vraag) is compared
+  lhm_beregening: { label: 'LHM demand: sprinkling (vraag_beregening)', short: 'LHM sprinkling', col: 'LHM vraag_beregening', note: 'Sprinkling from surface water; LHM sprinkling from groundwater is not a surface water demand.' },
+  lhm_peilbeheer: { label: 'LHM demand: level management (vraag_peilbeheer, net)', short: 'LHM level management', col: 'LHM vraag_peilbeheer', signed: true, note: 'Net term: negative in dekaden with a surplus.' },
+  lhm_doorspoeling: { label: 'LHM demand: flushing (vraag_doorspoeling)', short: 'LHM flushing', col: 'LHM vraag_doorspoeling', note: 'Mozart + district model flushing.' },
+  lhm_totaal: { label: 'LHM demand: total (vraag_Totaal)', short: 'LHM total demand', col: 'LHM vraag_Totaal', signed: true },
+  // the regional model's counterparts
+  rdv_beregening: { label: 'Model demand: sprinkling from surface water (Aanvoer opp)', short: 'Model sprinkling (sw)' },
+  rdv_peilbeheer: { label: 'Model demand: level management, peil supply + open water (open water prelim. estimate)', short: 'Model level management*', est: true },
+  rdv_doorspoeling: { label: 'Model demand: flushing (not in the summary output)', short: 'Model flushing' },
+  rdv_totaal: { label: 'Model demand on surface water: sprinkling + level management (open water prelim. estimate)', short: 'Model total demand*', est: true },
+  dif_beregening: { label: 'Sprinkling demand: model − LHM', short: 'Δ sprinkling (model − LHM)', signed: true },
+  dif_peilbeheer: { label: 'Level management demand: model − LHM (open water prelim. estimate)', short: 'Δ level management* (model − LHM)', signed: true, est: true },
+  dif_totaal: { label: 'Total demand: model − LHM (open water prelim. estimate)', short: 'Δ total demand* (model − LHM)', signed: true, est: true },
+};
+/* demand categories compared with LHM: model terms (stacked) and the LHM series */
+const LHM_CATS = {
+  totaal: { label: 'Total', rdv: ['aanvoer_opp', 'aanvoer_peil', 'ow_demand'] },
+  beregening: { label: 'Sprinkling', rdv: ['aanvoer_opp'] },
+  peilbeheer: { label: 'Level management', rdv: ['aanvoer_peil', 'ow_demand'] },
+  doorspoeling: { label: 'Flushing', rdv: [] },
 };
 const IN = ['prec', 'aanvoer_opp', 'aanvoer_gw', 'aanvoer_peil', 'kwel'];
 const OUT = ['eact', 'afvoer', 'wegz'];
@@ -53,11 +73,12 @@ const isEst = k => !!FLUX[k]?.est;
 const owNote = () => S.data?.open_water?.note ?? 'Open water terms: preliminary estimate, not model output.';
 /* quantities for the map and the compare tab */
 const QUANT = ['sw_supply', 'supply', 'ow_demand', 'ow_evap', 'sw_net', 'aanvoer_peil', 'aanvoer_opp', 'aanvoer_gw', 'afvoer', 'afvoer_net', 'ds', 'deficit',
-  'eact', 'epot_crop', 'prec', 'kwel', 'wegz'];
+  'eact', 'epot_crop', 'prec', 'kwel', 'wegz',
+  'lhm_totaal', 'lhm_beregening', 'lhm_peilbeheer', 'lhm_doorspoeling', 'rdv_totaal', 'dif_totaal', 'dif_beregening', 'dif_peilbeheer'];
 
 const S = {
   data: null, scen: null, regions: [], unit: 'mm', sel: ALL, dek: 19, year: true, cum: false, tab: 'region', timer: null,
-  mapVar: 'sw_supply', cmpVar: 'sw_supply', filters: { bodemtype: '', landgebruik: '', beheer: '' }, prof: null,
+  mapVar: 'sw_supply', cmpVar: 'sw_supply', lhmCat: 'totaal', filters: { bodemtype: '', landgebruik: '', beheer: '' }, prof: null,
   sortCmp: { k: null, dir: -1 }, sortProf: { k: 'supply', dir: -1 },
 };
 const $ = id => document.getElementById(id);
@@ -141,6 +162,12 @@ function buildView(regs, unit = S.unit) {
   for (const k of ['ow_prec', 'ow_evap', 'ow_demand']) if (!s[k]) s[k] = new Array(ND).fill(0);
   s.sw_net = map(i => s.afvoer_net[i] + s.ow_prec[i] - s.ow_evap[i]);
   s.ds = map(i => sum(IN.map(k => s[k][i])) - sum(OUT.map(k => s[k][i])));
+  // comparison with the LHM demand
+  for (const c of Object.keys(LHM_CATS)) {
+    if (!s['lhm_' + c]) s['lhm_' + c] = new Array(ND).fill(0);
+    s['rdv_' + c] = map(i => sum(LHM_CATS[c].rdv.map(k => s[k][i])));
+    s['dif_' + c] = map(i => s['rdv_' + c][i] - s['lhm_' + c][i]);
+  }
   let t = 0;
   s.sto = s.ds.map(x => (t += x)); // storage relative to 1 January, end of dekade
   return (S.views[key] = v);
@@ -684,11 +711,67 @@ function renderRegion() {
 
   timeChart($('ch-sto'), { lines: [{ label: 'Storage relative to 1 January, end of dekade', color: col('storage'), values: v.s.sto }], zero: true, height: 230, state: true, tipFmt: fmtS });
 
+  safe('LHM comparison', () => lhmCompare(v, regs));
   dataTable(v);
 }
 
+/* ------------------------------------------------- comparison with LHM demand */
+const lhmNote = () => S.data?.lhm?.note ?? '';
+function lhmCompare(v, regs) {
+  const card = $('lhm-card');
+  card.hidden = !S.data.lhm;
+  if (!S.data.lhm) return;
+  const miss = regs.filter(r => !r.lhm);
+  $('lhm-sub').textContent = `${S.data.lhm.source}.${miss.length ? ` No LHM data for ${miss.map(r => r.nummer).join(', ')} (counted as 0).` : ''}`
+    + ` ${isVol() ? '' : 'mm = LHM volume per m² of the computed area of the model, so the volumes compare.'}`;
+  document.querySelectorAll('.lhm-period').forEach(e => { e.textContent = periodLabel(true); });
+  const pv = k => periodVal(v, k);
+  const ratio = (a, b) => Math.abs(b) > 1e-9 ? `${Math.round(100 * a / b)}%` : '–';
+  const line = (lbl, a, b, cls = '', est = false) => `<tr class="${cls}${est ? ' est-row' : ''}"><td>${lbl}</td><td>${a == null ? '<span class="muted">–</span>' : fmt(a)}</td>
+    <td>${b == null ? '<span class="muted">–</span>' : fmt(b)}</td><td>${a == null || b == null ? '' : sgn(a - b) + fmt(a - b)}</td><td>${a == null || b == null ? '' : ratio(a, b)}</td></tr>`;
+  const head = perDay() ? `${unitLbl()} <span class="muted small">(÷ ${periodDays()} d)</span>` : unitLbl();
+  $('lhm-table').innerHTML = `<table class="bal cmp"><thead><tr><th>Demand (${head})</th><th>Model</th><th>LHM</th><th>Model − LHM</th><th>Model / LHM</th></tr></thead><tbody>
+    ${line(`${swatch(col('aanvoer_opp'))}Sprinkling from surface water <span class="muted small">Aanvoer opp · vraag_beregening</span>`, pv('rdv_beregening'), pv('lhm_beregening'))}
+    ${line(`${swatch(col('aanvoer_peil'))}Level management <span class="muted small">peil + open water* · vraag_peilbeheer (net)</span>`, pv('rdv_peilbeheer'), pv('lhm_peilbeheer'), '', true)}
+    ${line('<span class="indent">peil supply to the groundwater zone (Aanvoer peil)</span>', pv('aanvoer_peil'), null, 'muted')}
+    ${line('<span class="indent">open water demand max(0, E − P)*</span>', pv('ow_demand'), null, 'muted', true)}
+    ${line(`${swatch(col('lhm_doorspoeling'))}Flushing <span class="muted small">not in the summary output · vraag_doorspoeling</span>`, null, pv('lhm_doorspoeling'))}
+    ${line('<b>Total demand on surface water</b> <span class="muted small">vraag_Totaal</span>', pv('rdv_totaal'), pv('lhm_totaal'), 'sum', true)}
+    ${line(`${swatch(col('aanvoer_gw'))}Sprinkling from groundwater <span class="muted small">not a surface water demand in LHM</span>`, pv('aanvoer_gw'), null, 'muted')}
+    </tbody></table>`;
+
+  const c = S.lhmCat, cat = LHM_CATS[c];
+  const bars = cat.rdv.filter(k => active(v, k)).map(k => ({ label: `Model: ${fname(k)}`, color: col(k), values: toChart(v.s[k]), est: isEst(k) }));
+  const ref = { label: fname('lhm_' + c), color: 'var(--c-lhm)', values: toChart(v.s['lhm_' + c]) };
+  const tot = { label: `Model: ${fname('rdv_' + c)}`, color: 'var(--c-ds)', values: toChart(v.s['rdv_' + c]), dash: true };
+  legend('lg-lhm', [...bars, { label: ref.label, color: ref.color, kind: 'ln' }, ...(bars.length > 1 ? [{ label: 'Model: sum', color: tot.color, kind: 'ln dash' }] : [])],
+    c === 'doorspoeling' ? ['rdv_doorspoeling'] : cat.rdv.filter(k => !active(v, k)));
+  timeChart($('ch-lhm'), { pos: bars, lines: [ref, ...(bars.length > 1 ? [{ ...tot, label: 'Model: sum' }] : [])], height: 250, zero: true });
+}
+
+/* per deelregio: model and LHM side by side for the chosen category */
+function lhmCompareRegions() {
+  const card = $('lhm-cmp-card');
+  card.hidden = !S.data.lhm;
+  if (!S.data.lhm) return;
+  const c = S.lhmCat;
+  $('lhm-cmp-title').textContent = `${LHM_CATS[c].label} demand per deelregio: model and LHM · ${periodLabel(true)}`;
+  const mainCol = { totaal: col('sw_supply'), beregening: col('aanvoer_opp'), peilbeheer: col('aanvoer_peil'), doorspoeling: col('lhm_doorspoeling') }[c];
+  const rows = S.regions.map(r => ({ r, a: regionValue(r, 'rdv_' + c), b: regionValue(r, 'lhm_' + c) })).sort((x, y) => Math.max(y.a, y.b) - Math.max(x.a, x.b));
+  const tip = (r, a, b) => `<div class="tt-h">${esc(regionName(r))}</div><table>
+    <tr><td>${swatch(mainCol)}Model</td><td class="v">${fmtU(a)}</td></tr><tr><td>${swatch('var(--c-lhm)')}LHM</td><td class="v">${fmtU(b)}</td></tr>
+    <tr><td>Model − LHM</td><td class="v">${sgn(a - b)}${fmtU(a - b)}</td></tr></table><div class="muted small">${esc(periodLabel(true))} · click to open</div>`;
+  const items = rows.flatMap(({ r, a, b }) => {
+    const open = () => { selectRegion(r.nummer); setTab('region'); };
+    return [{ label: `${r.nummer} · ${r.naam} · model`, value: a, color: mainCol, sel: S.sel === r.nummer, tip: tip(r, a, b), onClick: open },
+      { label: 'LHM', value: b, color: 'var(--c-lhm)', sel: S.sel === r.nummer, tip: tip(r, a, b), onClick: open }];
+  });
+  hbarChart($('ch-lhm-cmp'), items, { labelW: 300, rowH: 16 });
+}
+
 const TABLE_COLS = ['prec', 'aanvoer_opp', 'aanvoer_gw', 'aanvoer_peil', 'kwel', 'eact', 'afvoer', 'wegz', 'ds', 'sto',
-  'epot', 'epot_crop', 'deficit', 'sw_supply', 'supply', 'afvoer_net', 'ow_prec', 'ow_evap', 'ow_demand', 'sw_net'];
+  'epot', 'epot_crop', 'deficit', 'sw_supply', 'supply', 'afvoer_net', 'ow_prec', 'ow_evap', 'ow_demand', 'sw_net',
+  'lhm_beregening', 'lhm_peilbeheer', 'lhm_doorspoeling', 'lhm_totaal'];
 function dataRows(v) {
   // per dekade; in mm/d the fluxes (not the storage) are divided by the days of the dekade
   const conv = (c, x, i) => perDay() && c !== 'sto' ? x / (NDAYS[i] * secs()) : x;
@@ -719,7 +802,8 @@ function regionCSV() {
 }
 
 /* -------------------------------------------------------------- compare tab */
-const CMP_COLS = [...IN, ...OUT, 'ds', 'sw_supply', 'supply', 'afvoer_net', 'epot_crop', 'deficit', 'ow_prec', 'ow_evap', 'ow_demand', 'sw_net'];
+const CMP_COLS = [...IN, ...OUT, 'ds', 'sw_supply', 'supply', 'afvoer_net', 'epot_crop', 'deficit', 'ow_prec', 'ow_evap', 'ow_demand', 'sw_net',
+  'rdv_totaal', 'lhm_totaal', 'lhm_beregening', 'lhm_peilbeheer', 'lhm_doorspoeling'];
 function cmpRows() {
   return S.regions.map(r => ({ r, v: CMP_COLS.map(k => regionValue(r, k)) }));
 }
@@ -733,6 +817,7 @@ function renderCompare() {
     onClick: () => { selectRegion(r.nummer); setTab('region'); },
   }));
   hbarChart($('ch-compare'), items, { labelW: 300 });
+  safe('LHM per region', lhmCompareRegions);
 
   const rows = cmpRows();
   const all = buildView(S.regions);
@@ -914,6 +999,11 @@ function wireControls() {
   $('map-var').onchange = e => { S.mapVar = e.target.value; S.cmpVar = S.mapVar; $('cmp-var').value = S.cmpVar; renderAll(); };
   $('cmp-var').onchange = e => { S.cmpVar = e.target.value; S.mapVar = S.cmpVar; $('map-var').value = S.mapVar; renderAll(); };
   for (const f of ['bodemtype', 'landgebruik', 'beheer']) $('f-' + f).onchange = e => { S.filters[f] = e.target.value; S.prof = null; renderProfiles(); };
+  document.querySelectorAll('.lhm-seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => {
+    S.lhmCat = b.dataset.cat;
+    document.querySelectorAll('.lhm-seg button').forEach(x => { const on = x.dataset.cat === S.lhmCat; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+    renderAll();
+  }));
   $('csv').onclick = e => { e.preventDefault(); regionCSV(); };
   $('csv-cmp').onclick = compareCSV;
   $('csv-prof').onclick = profilesCSV;

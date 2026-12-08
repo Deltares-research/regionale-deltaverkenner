@@ -90,6 +90,24 @@
           <div class="card"><div class="card-h"><h3>Water demand by source <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-dem"></div><div class="chart" id="ch-dem"></div></div>
           <div class="card"><div class="card-h"><h3>Surface water exchange <span class="per-lbl"></span>: discharge up, supply down; line = net discharge</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-sw"></div><div class="chart" id="ch-sw"></div></div>
         </div>
+        <div class="card" id="lhm-card" hidden>
+          <div class="card-h"><h3>Water demand compared with LHM 4.3.3 · <span class="lhm-period"></span></h3>
+            <div class="seg lhm-seg" role="radiogroup" aria-label="Demand category">
+              <button data-cat="totaal" class="on" role="radio" aria-checked="true">Total</button>
+              <button data-cat="beregening" role="radio" aria-checked="false">Sprinkling</button>
+              <button data-cat="peilbeheer" role="radio" aria-checked="false">Level management</button>
+              <button data-cat="doorspoeling" role="radio" aria-checked="false">Flushing</button>
+            </div></div>
+          <div class="muted small" id="lhm-sub"></div>
+          
+            <div id="lhm-table"></div>
+            <div class="card-h"><h4>Selected category <span class="per-lbl"></span>: model bars, LHM line</h4><span class="muted unit-lbl"></span></div>
+              <div class="legend" id="lg-lhm"></div><div class="chart" id="ch-lhm"></div>
+          <div class="muted small">Only the demand (vraag) of LHM is compared; its supply and shortage are not used. LHM level management is a net
+            term (negative with a surplus) and includes the open water of the whole deelregio; the model's counterpart is the peil supply to the
+            groundwater zone plus the preliminary open water estimate (*). The summary output has no flushing.</div>
+        </div>
+
         <div class="grid-2">
           <div class="card"><div class="card-h"><h3>Evapotranspiration <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-et"></div><div class="chart" id="ch-et"></div></div>
           <div class="card"><div class="card-h"><h3>Soil water storage relative to 1 January (from ΔS)</h3><span class="muted sto-lbl"></span></div><div class="chart" id="ch-sto"></div>
@@ -111,6 +129,18 @@
           </div>
           <p class="muted small">All regions of the scenario for the period in the time bar, sorted by value. Click a bar to open that region.</p>
           <div id="ch-compare"></div>
+        </div>
+        <div class="card" id="lhm-cmp-card" hidden>
+          <div class="card-h"><h3 id="lhm-cmp-title"></h3>
+            <div class="seg lhm-seg" role="radiogroup" aria-label="Demand category">
+              <button data-cat="totaal" class="on" role="radio" aria-checked="true">Total</button>
+              <button data-cat="beregening" role="radio" aria-checked="false">Sprinkling</button>
+              <button data-cat="peilbeheer" role="radio" aria-checked="false">Level management</button>
+              <button data-cat="doorspoeling" role="radio" aria-checked="false">Flushing</button>
+            </div></div>
+          <p class="muted small">Model demand on surface water (bar) and the LHM 4.3.3 demand (vraag, second bar) per deelregio, sorted by the larger of
+            the two. Level management and total include the preliminary open water estimate on the model side; LHM level management is net.</p>
+          <div id="ch-lhm-cmp"></div>
         </div>
         <div class="card">
           <div class="card-h"><h3>All terms per region · <span id="cmp-period"></span></h3>

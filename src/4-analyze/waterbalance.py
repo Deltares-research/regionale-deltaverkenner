@@ -31,6 +31,9 @@ supply to them (aanvoer_opp + aanvoer_peil), ``extern`` the water let in from ou
 The ``_m3`` columns of newer output are Excel formulas without cached values; they are then
 recomputed as mm x area / 1000.
 
+For a whole deelregio (``Regio`` = ``DeelregioN``) the LHM 4.3.3 water demand of that region is added as a
+reference (``lhm.py``, key ``lhm``, m3 per dekade); sub-areas such as Kampereiland have none.
+
 Run as a script to export JSON for the web app:
 
     python src/4-analyze/waterbalance.py [xlsx ...] [--out data/5-visualization/waterbalance]
@@ -48,6 +51,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lhm  # noqa: E402
 import model_output  # noqa: E402
 
 REPO = model_output.REPO
@@ -289,6 +293,13 @@ def to_json_payload(df: pd.DataFrame, meta: dict, source: Path, ow: pd.DataFrame
                 "series": {c: np.round(sub[f"{c}_m3"].to_numpy(float), 3).tolist() for c in OW_SERIES},
                 "residual_m3": [float(f"{x:.3g}") for x in ow_residual(sub.assign(klasse=k))],
             })
+    # LHM 4.3.3 water demand of the deelregio as a reference (only for a whole DeelregioN, m3 per dekade)
+    nr = lhm.region_number(meta.get("Regio", ""))
+    vraag = lhm.read_vraag(nr)
+    lhm_ref = None if vraag is None else {
+        **lhm.info(), "region": nr,
+        "series": {k: np.round(v, 1).tolist() for k, v in vraag.items()},
+    }
     checks = run_checks(df, ow=ow)
     return {
         "source": source.name,
@@ -300,6 +311,7 @@ def to_json_payload(df: pd.DataFrame, meta: dict, source: Path, ow: pd.DataFrame
         "checks": [c.__dict__ for c in checks],
         "profiles": profiles,
         "open_water": open_water,
+        "lhm": lhm_ref,
     }
 
 
@@ -323,10 +335,12 @@ def export(paths: list[Path], out_dir: Path) -> list[CheckResult]:
             "folder": p.parent.name,
             "n_profiles": len(payload["profiles"]),
             "open_water": ow is not None,
+            "lhm": payload["lhm"] is not None,
             "checks_ok": not failed,
         })
         print(f"\n{p.parent.name}/{p.name}: {len(payload['profiles'])} profiles"
-              f"{', open water' if ow is not None else ''} -> {out_dir / name}")
+              f"{', open water' if ow is not None else ''}"
+              f"{', LHM demand of region ' + str(payload['lhm']['region']) if payload['lhm'] else ''} -> {out_dir / name}")
         for c in payload["checks"]:
             print(f"  [{'OK ' if c['ok'] else 'FAIL'}] {c['name']}: {c['detail']}")
         all_checks += [CheckResult(**c) for c in payload["checks"]]

@@ -28,6 +28,7 @@
   --c-ow_extern: var(--c-extern); --c-ow_afvoer: var(--c-afvoer);
   --c-extern: #7a3fb0;
   --c-afvoer: #3b4f7a;
+  --c-lhm: #b0005a;
   --c-storage: #1c5cab;
   --c-storage-pre: color-mix(in oklab, var(--c-storage) 45%, var(--surface-1));
   --c-ds: #0b0b0b;
@@ -47,7 +48,7 @@
     --c-aanvoer_opp: #c98500; --c-aanvoer_gw: #e0b24a; --c-overstort2: #d55181;
     --c-eta: #0ca30c; --c-percolatie: #9085e9; --c-wegzijging: #e66767;
     --c-doorspoeling: #7fb0c9; --c-afvoer_spoeling_bypass: #a59b90;
-    --c-aanvoer_peil: #2bb3b5; --c-extern: #a77bd6; --c-afvoer: #8ea3cc;
+    --c-aanvoer_peil: #2bb3b5; --c-extern: #a77bd6; --c-afvoer: #8ea3cc; --c-lhm: #ff6fae;
     --c-storage: #6da7ec; --c-ds: #f0efec; --c-zone1: #c9a46a; --c-zone2: #6da7ec;
     --c-reductie_ks: #4f7a47; --c-tekort_vocht: #a8a69f;
     --soil1: #3a3328; --soil2: #2f281e; --aquifer: #262420; --water: rgba(57, 135, 229, 0.30); --water-line: #6da7ec;
@@ -175,3 +176,8 @@ details summary { cursor: pointer; display: flex; gap: 12px; align-items: center
 #concept .zero { stroke: var(--muted); stroke-dasharray: 3 3; }
 
 [hidden] { display: none !important; }
+
+/* comparison with LHM */
+table.bal.cmp th:not(:first-child), table.bal.cmp td:not(:first-child) { text-align: right; white-space: nowrap; }
+table.bal .indent { padding-left: 18px; display: inline-block; }
+.card-h h4 { margin: 12px 0 0; font-size: 13px; font-weight: 600; }

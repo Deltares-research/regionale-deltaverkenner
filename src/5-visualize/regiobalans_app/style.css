@@ -174,6 +174,9 @@ details summary { cursor: pointer; display: flex; gap: 12px; align-items: center
   /* map ramps: sequential blue; diverging red (negative) - grey - blue (positive) */
   --map-none: #efefef; --map-stroke: #fcfcfb; --map-sel: #0b0b0b;
   --c-ow_prec: #2a78d6; --c-ow_evap: #0e95a8; --c-ow_demand: #0e95a8;
+  --c-lhm: #b0005a; --c-lhm_doorspoeling: #5f8fa8; --c-lhm_beregening: var(--c-lhm); --c-lhm_peilbeheer: var(--c-lhm); --c-lhm_totaal: var(--c-lhm);
+  --c-rdv_beregening: var(--c-aanvoer_opp); --c-rdv_peilbeheer: var(--c-aanvoer_peil); --c-rdv_totaal: var(--c-sw_supply); --c-rdv_doorspoeling: #5f8fa8;
+  --c-dif_beregening: var(--c-storage); --c-dif_peilbeheer: var(--c-storage); --c-dif_totaal: var(--c-storage);
   /* preliminary-estimate marking (status 'warning' hue, always with icon + label) */
   --est: #b57b00; --est-bg: rgba(251, 179, 21, 0.12);
 }
@@ -183,6 +186,7 @@ details summary { cursor: pointer; display: flex; gap: 12px; align-items: center
     --c-aanvoer_peil: #9085e9; --c-afvoer: #d55181; --c-deficit: #a8a69f; --c-sw_supply: #c98500;
     --map-none: #383838; --map-stroke: #1a1a19; --map-sel: #f0efec;
     --c-ow_prec: #3987e5; --c-ow_evap: #3cc0d4; --c-ow_demand: #3cc0d4;
+    --c-lhm: #ff6fae; --c-lhm_doorspoeling: #7fb0c9; --c-rdv_doorspoeling: #7fb0c9;
     --est: #fbb315; --est-bg: rgba(251, 179, 21, 0.14);
   }
 }
@@ -224,3 +228,9 @@ table.dt th.est-col { background: color-mix(in srgb, var(--surface-1) 85%, #fbb3
 .tooltip .est-t { color: var(--est); font-weight: 600; }
 .legend .sw.est, table.bal .sw.est { opacity: 0.5; outline: 1px dashed; outline-offset: 1px; }
 .legend .est-k { font-style: italic; }
+
+/* comparison with LHM */
+table.bal.cmp th:not(:first-child), table.bal.cmp td:not(:first-child) { text-align: right; white-space: nowrap; }
+table.bal .indent { padding-left: 18px; display: inline-block; }
+.card-h h4 { margin: 12px 0 0; font-size: 13px; font-weight: 600; }
+[hidden] { display: none !important; }

@@ -24,6 +24,9 @@ from zone 2.
 Open water (precipitation on and evaporation from the surface water) is not in the output yet; a
 provisional estimate is added (see OW_FRACTION) until the model provides it.
 
+The LHM 4.3.3 water demand per deelregio (``lhm.py``) is added as a reference (series ``lhm_*``, in mm
+over the computed area like the other series, so the volumes compare); the region number links them.
+
 Run as a script to export JSON for the app (``data/5-visualization/regiobalans/regiobalans.json``):
 
     python src/4-analyze/regiobalans.py [xlsx ...] [--out DIR] [--regions SHP]
@@ -42,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lhm  # noqa: E402
 import model_output  # noqa: E402
 
 REPO = model_output.REPO
@@ -73,6 +77,7 @@ REGION_COLS = {
     "Aanvoer opp": "aanvoer_opp", "Aanvoer GW": "aanvoer_gw", "Aanvoer peil": "aanvoer_peil", "Afvoer": "afvoer",
 }
 M3_COLS = {"Aanvoer opp", "Aanvoer GW", "Aanvoer peil", "Afvoer"}
+LHM_KEYS = ["beregening", "peilbeheer", "doorspoeling", "totaal"]  # LHM demand terms exported (lhm.VRAAG)
 BALANCE_IN = ["prec", "aanvoer_opp", "aanvoer_gw", "aanvoer_peil", "kwel"]
 BALANCE_OUT = ["eact", "afvoer"]  # plus |wegzijging| (stored negative)
 
@@ -234,8 +239,10 @@ def to_payload(regions: list[dict], shp: Path | None) -> dict:
     out = []
     for r in regions:
         checks = run_checks(r)
-        series = {k: rnd(v) for k, v in {**r["series"], **add_open_water_estimate(r["series"])}.items()}
         A = r["area_m2"]
+        vraag = lhm.read_vraag(r["nummer"])
+        lhm_series = {f"lhm_{k}": (vraag[k] if vraag else np.zeros(N_DEKADE)) / A * 1000 for k in LHM_KEYS}
+        series = {k: rnd(v) for k, v in {**r["series"], **add_open_water_estimate(r["series"]), **lhm_series}.items()}
         out.append({
             "source": r["source"], "scenario": r["scenario"], "regio": r["regio"], "nummer": r["nummer"],
             "naam": names.get(r["nummer"], r["regio"]),
@@ -243,6 +250,7 @@ def to_payload(regions: list[dict], shp: Path | None) -> dict:
             "n_profiles": len(r["profiles"]),
             "meta": {k: (v if isinstance(v, (int, float)) else str(v)) for k, v in r["meta"].items()},
             "series": series,
+            "lhm": vraag is not None,
             "checks": [c.__dict__ for c in checks],
             # per profile: mm/dekade on the profile area
             "profiles": [{
@@ -258,7 +266,8 @@ def to_payload(regions: list[dict], shp: Path | None) -> dict:
                   "evap": f"{src_lbl} x {OW_EVAP_FACTOR:g}", "prec": "Prec",
                   "note": f"Estimate, not model output: open water = {OW_FRACTION:.0%} of the computed area, "
                           f"P = Prec, E = {src_lbl} x {OW_EVAP_FACTOR:g}."}
-    return {"year": YEAR, "n_dekade": N_DEKADE, "regions": out, "map": mp, "open_water": open_water}
+    return {"year": YEAR, "n_dekade": N_DEKADE, "regions": out, "map": mp, "open_water": open_water,
+            "lhm": {**lhm.info(), "n_regions": sum(r["lhm"] for r in out)}}
 
 
 def find_region_shp(explicit: Path | None) -> Path | None:

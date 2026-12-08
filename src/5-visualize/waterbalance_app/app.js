@@ -54,7 +54,7 @@ const fname = k => FLUX[k]?.label ?? k;
 
 const S = {
   index: [], data: null, unit: 'mm', sel: AGG, dek: 19, year: false, cum: false, tab: 'inspect', timer: null,
-  filters: { bodemtype: '', landgebruik: '', beregening: '', peilklasse: '' }, cmpVar: 'eta', sort: null, view: null, ds: 0,
+  filters: { bodemtype: '', landgebruik: '', beregening: '', peilklasse: '' }, cmpVar: 'eta', lhmCat: 'totaal', sort: null, view: null, ds: 0,
 };
 const $ = id => document.getElementById(id);
 
@@ -1003,7 +1003,66 @@ function renderRegion() {
     timeChart($(`ch-ow${j}`), { pos: ai.map(mk), neg: ao.map(mk), dots: [ds], height: 240,
       tipExtra: i => `<tr><td></td><td class="muted">residual</td><td class="v">${fmtRes(res[i])}</td></tr>` });
   });
+  safe('LHM comparison', () => lhmCompare(R));
   document.querySelectorAll('.per-lbl').forEach(e => { e.textContent = S.cum ? 'cumulative from 1 January' : 'per dekade'; });
+}
+
+/* ------------------------------------------------- comparison with LHM demand */
+/* LHM 4.3.3 demand (vraag) of the deelregio vs the model's demand on surface water; supply and shortage are not used.
+   Model level management = peil supply to zone 2 + net loss of the open water, max(0, E + wegz − P − kwel) per dekade. */
+const LHM_CATS = {
+  totaal: { label: 'Total', lhm: 'totaal' },
+  beregening: { label: 'Sprinkling', lhm: 'beregening' },
+  peilbeheer: { label: 'Level management', lhm: 'peilbeheer' },
+  doorspoeling: { label: 'Flushing', lhm: 'doorspoeling' },
+};
+function lhmCompare(R) {
+  const L = S.data.lhm;
+  $('lhm-card').hidden = !L;
+  if (!L) return;
+  const A = R.area, cv = arr => S.unit === 'm3' ? arr.slice() : arr.map(x => x / A * 1000);
+  const land = buildView(S.data.profiles, 'm3').s;
+  const owLoss = land.neerslag.map((_, i) => sum(R.buckets.map(b => Math.max(0,
+    b.series.verdamping[i] + b.series.wegzijging[i] - b.series.neerslag[i] - b.series.kwel[i]))));
+  const T = {  // model terms in the current unit
+    aanvoer_opp: { label: 'Sprinkling from surface water (aanvoer opp)', color: col('aanvoer_opp'), values: cv(land.aanvoer_opp) },
+    aanvoer_peil: { label: 'Peil supply to zone 2 (aanvoer peil)', color: col('aanvoer_peil'), values: cv(land.aanvoer_peil) },
+    ow_loss: { label: 'Open water net loss max(0, E + wegz − P − kwel)', color: col('ow_verdamping'), values: cv(owLoss) },
+    doorspoeling: { label: 'Flushing (doorspoeling)', color: col('doorspoeling'), values: cv(land.doorspoeling) },
+  };
+  const CAT_RDV = { totaal: ['aanvoer_opp', 'aanvoer_peil', 'ow_loss', 'doorspoeling'], beregening: ['aanvoer_opp'], peilbeheer: ['aanvoer_peil', 'ow_loss'], doorspoeling: ['doorspoeling'] };
+  const lhmS = k => cv(L.series[k]);
+  const rdvS = c => land.neerslag.map((_, i) => sum(CAT_RDV[c].map(k => T[k].values[i])));
+  const pv = arr => rateP(sumRange(i => arr[i]));
+  $('lhm-sub').textContent = `${L.source}, deelregio ${L.region}. Model: all ${S.data.profiles.length} profiles and the open water (regardless of the filter). `
+    + (S.unit === 'm3' ? '' : 'mm = per m² of the whole region (land + open water) of the model, for LHM as well, so the volumes compare.');
+  document.querySelectorAll('.lhm-period').forEach(e => { e.textContent = periodLabel(true); });
+  const sg = x => (x >= 0 ? '+' : '') + fmt(x);
+  const ratio = (a, b) => Math.abs(b) > 1e-9 ? `${Math.round(100 * a / b)}%` : '–';
+  const line = (lbl, a, b, cls = '') => `<tr class="${cls}"><td>${lbl}</td><td>${a == null ? '<span class="muted">–</span>' : fmt(a)}</td>
+    <td>${b == null ? '<span class="muted">–</span>' : fmt(b)}</td><td>${a == null || b == null ? '' : sg(a - b)}</td><td>${a == null || b == null ? '' : ratio(a, b)}</td></tr>`;
+  const head = perDay() ? `mm/d <span class="muted small">(÷ ${periodDays()} d)</span>` : unitLbl();
+  const ext = R.terms.extern.values.map((x, i) => x + R.terms.doorspoeling.values[i]);
+  $('lhm-table').innerHTML = `<table class="bal cmp"><thead><tr><th>Demand (${head})</th><th>Model</th><th>LHM</th><th>Model − LHM</th><th>Model / LHM</th></tr></thead><tbody>
+    ${line(`${swatch(T.aanvoer_opp.color)}Sprinkling from surface water <span class="muted small">aanvoer opp · vraag_beregening</span>`, pv(rdvS('beregening')), pv(lhmS('beregening')))}
+    ${line(`${swatch(T.aanvoer_peil.color)}Level management <span class="muted small">peil + open water loss · vraag_peilbeheer (net)</span>`, pv(rdvS('peilbeheer')), pv(lhmS('peilbeheer')))}
+    ${line(`<span class="indent">${esc(T.aanvoer_peil.label)}</span>`, pv(T.aanvoer_peil.values), null, 'muted')}
+    ${line(`<span class="indent">${esc(T.ow_loss.label)}</span>`, pv(T.ow_loss.values), null, 'muted')}
+    ${line(`${swatch(T.doorspoeling.color)}Flushing <span class="muted small">doorspoeling · vraag_doorspoeling (Mozart + district model)</span>`, pv(rdvS('doorspoeling')), pv(lhmS('doorspoeling')))}
+    ${line('<b>Total demand on surface water</b> <span class="muted small">vraag_Totaal</span>', pv(rdvS('totaal')), pv(lhmS('totaal')), 'sum')}
+    ${line(`${swatch('var(--c-extern)')}Inlet from outside the region <span class="muted small">extern + doorspoeling: the open water nets discharge from the land</span>`, pv(ext), null, 'muted')}
+    ${line(`${swatch(col('aanvoer_gw'))}Sprinkling from groundwater <span class="muted small">not a surface water demand in LHM</span>`, pv(R.terms.aanvoer_gw.values), null, 'muted')}
+    </tbody></table>`;
+
+  const c = S.lhmCat, ks = CAT_RDV[c];
+  const act = k => T[k].values.some(x => Math.abs(x) > 1e-12);
+  const bars = ks.filter(act).map(k => ({ label: `Model: ${T[k].label}`, color: T[k].color, values: toChart(T[k].values) }));
+  const ref = { label: `LHM: vraag_${c === 'totaal' ? 'Totaal' : c}`, color: 'var(--c-lhm)', values: toChart(lhmS(LHM_CATS[c].lhm)) };
+  const lines = [ref];
+  if (bars.length > 1) lines.push({ label: 'Model: sum', color: 'var(--c-ds)', values: toChart(rdvS(c)), dash: true });
+  legend('lg-lhm', [...bars, ...lines.map(l => ({ label: l.label, color: l.color, kind: l.dash ? 'ln dash' : 'ln' }))],
+    ks.filter(k => !act(k)).map(k => T[k].label));
+  timeChart($('ch-lhm'), { pos: bars, lines, height: 250, zero: true });
 }
 
 /* ------------------------------------------------------------------ sidebar */
@@ -1075,6 +1134,11 @@ function setTab(t) {
 }
 function wireControls() {
   for (const f of FILTERS) $('f-' + f).onchange = e => { S.filters[f] = e.target.value; renderAll(); };
+  document.querySelectorAll('.lhm-seg button').forEach(b => b.onclick = () => {
+    S.lhmCat = b.dataset.cat;
+    document.querySelectorAll('.lhm-seg button').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+    renderAll();
+  });
   document.querySelectorAll('#unit-seg button').forEach(b => b.onclick = () => {
     S.unit = b.dataset.unit;
     document.querySelectorAll('#unit-seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });

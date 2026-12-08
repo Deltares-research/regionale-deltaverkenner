@@ -166,6 +166,24 @@
           </div>
           <div class="card"><div class="card-h"><h3>Region fluxes <span class="per-lbl"></span>: in from outside up, out of the region down; dot = storage change (land + open water)</h3><span class="muted reg-unit"></span></div><div class="legend" id="lg-reg"></div><div class="chart" id="ch-reg"></div></div>
           <div class="card"><div class="card-h"><h3>Water from outside the region <span class="per-lbl"></span></h3><span class="muted reg-unit"></span></div><div class="legend" id="lg-ext"></div><div class="chart" id="ch-ext"></div></div>
+          <div class="card" id="lhm-card" hidden>
+            <div class="card-h"><h3>Water demand compared with LHM 4.3.3 · <span class="lhm-period"></span></h3>
+              <div class="seg lhm-seg" role="radiogroup" aria-label="Demand category">
+                <button data-cat="totaal" class="on" role="radio" aria-checked="true">Total</button>
+                <button data-cat="beregening" role="radio" aria-checked="false">Sprinkling</button>
+                <button data-cat="peilbeheer" role="radio" aria-checked="false">Level management</button>
+                <button data-cat="doorspoeling" role="radio" aria-checked="false">Flushing</button>
+              </div></div>
+            <div class="muted small" id="lhm-sub"></div>
+            
+              <div id="lhm-table"></div>
+              <div class="card-h"><h4>Selected category <span class="per-lbl"></span>: model bars, LHM line</h4><span class="muted reg-unit"></span></div>
+                <div class="legend" id="lg-lhm"></div><div class="chart" id="ch-lhm"></div>
+            <div class="muted small">Only the demand (vraag) of LHM is compared; its supply and shortage are not used. LHM level management is a
+              net term (negative in dekaden with a surplus): it is the water needed to keep the surface water at level after the discharge
+              from the land. The model's counterpart is the peil supply to zone 2 plus the net loss of the open water. Only shown for a whole
+              deelregio; sub-areas such as Kampereiland have no LHM region.</div>
+          </div>
           <div id="ow-charts"></div>
         </div>
       </section>

@@ -29,6 +29,7 @@ This exports the Excel output to JSON (`data/5-visualization/waterbalance/`) wit
 - **Region & open water** (output with an `Open_water` sheet): balance of the whole region (all land profiles
   plus the open water buckets *peilbeheerd* and *niet peilbeheerd*), water from outside the region
   (aanvoer GW, extern, doorspoeling), the internal exchange land ↔ open water, and the balance per bucket.
+  For a whole deelregio (`DeelregioN`) also the water demand compared with LHM (see *LHM reference* below).
 
 Switch regions with the *Region* selector; `#<tab>/<region>` in the URL (e.g. `#region/Kampereiland`) opens a
 tab of one region directly. Profiles with '+ peil' get `aanvoer_peil` (surface water topping zone 2 up to the
@@ -71,7 +72,8 @@ The map of the deelregio's is `ZW_deelregios.shp` from the DPZW project
   The summary output has no storages: the storage change of the soil column (root zone + groundwater zone)
   closes the balance, ΔS = P + irrigation (sw + gw) + peil + kwel − ETa − discharge − |wegzijging|
   (verified against the full output, `tests/test_regiobalans.py`).
-- **Compare regions**: any term for all regions, plus a table of all terms (CSV download).
+- **Compare regions**: any term for all regions, plus a table of all terms (CSV download), and the demand of the
+  model and of LHM side by side per deelregio.
 - **Profiles**: supply and discharge per profile (soil type × land use × management), grouped by land use and management.
 - **Checks**: regional supply (opp + GW + peil) and discharge equal the sum over the profiles, areas, signs, ET bounds.
 
@@ -87,6 +89,25 @@ URL parameters: `?regio=17&unit=m3s&scenario=baseline` (unit mm, mmd, m3 or m3s)
 
 Offline version: `python src/5-visualize/regiobalans_app/build_standalone.py --export` writes `dist/regiobalans/`
 (`regiobalans.html` with all data built in, plus `start_regiobalans.bat`).
+
+LHM reference
+-------------
+
+Both apps compare the model's demand on surface water with the water demand (*vraag*) of the LHM 4.3.3
+validation run for 2018, per deelregio (`src/4-analyze/lhm.py`). Source:
+`data/1-external/LHM_resultaten/Watertekort_uitgesplitst/VraagTekort_dec2018_reg<N>_m3s.csv` (project SharePoint,
+Validatie_LHM433/Uitvoer), m³/s per dekade, converted to m³ with the calendar dekaden. LHM's supply (*levering*)
+and shortage (*tekort*) are not used. There is no link between LHM and the model; LHM is only a reference.
+
+| Category | Model | LHM |
+|---|---|---|
+| Sprinkling | aanvoer opp (sprinkling from groundwater is not a surface water demand in LHM) | `vraag_beregening` |
+| Level management | aanvoer peil + open water: in the region app the preliminary estimate max(0, E − P); in the inspector the net loss of the open water max(0, E + wegz − P − kwel) | `vraag_peilbeheer` (net: negative with a surplus) |
+| Flushing | doorspoeling (inspector; not in the summary output) | `vraag_doorspoeling` (Mozart + district model) |
+| Total | sum | `vraag_Totaal` |
+
+LHM covers the whole deelregio; in mm both are divided by the model's area. Sub-areas such as Kampereiland have no
+LHM region. Re-export (`serve.py --export` or the exporters) after changing the LHM files.
 
 Project Organization
 --------------------
