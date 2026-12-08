@@ -33,6 +33,7 @@
     <button role="tab" data-tab="region" class="on">Region</button>
     <button role="tab" data-tab="compare">Compare regions</button>
     <button role="tab" data-tab="reference">Model &amp; LHM (2018)</button>
+    <button role="tab" data-tab="groundwater">Groundwater option</button>
     <button role="tab" data-tab="areas">Areas &amp; Kc</button>
     <button role="tab" data-tab="checks">Checks</button>
   </nav>
@@ -130,6 +131,46 @@
         </div>
         <div class="card"><div class="card-h"><h3>Per region · <span class="prd-lbl"></span></h3><span><span class="muted vol-lbl"></span> <button class="btn small" id="csv-ref">Download CSV</button></span></div>
           <div id="ref-table" class="scroll-x"></div></div>
+      </section>
+
+      <!-- ============ GROUNDWATER ============ -->
+      <section id="tab-groundwater" class="tab">
+        <div class="title-row">
+          <h2 id="gw-title"></h2>
+          <div class="muted" id="gw-sub"></div>
+        </div>
+        <div class="card gw-ctl">
+          <div class="gw-slider">
+            <div class="gw-ends"><span>All from surface water</span><b id="gw-share-lbl"></b><span>All from groundwater</span></div>
+            <div class="gw-track">
+              <input id="gw-share" type="range" min="0" max="100" step="1" value="100" aria-label="Share of the soil water demand taken from groundwater">
+              <span id="gw-mark" class="gw-mark" title=""></span>
+            </div>
+            <div class="muted small" id="gw-mark-lbl"></div>
+          </div>
+          <div class="ctlbar">
+            <label class="ctl inline">Specific yield Sy <input id="sy" type="number" min="0.01" max="0.5" step="0.01" value="0.15"></label>
+            <span class="lbl">Soil water demand of</span>
+            <div class="seg" id="basis-seg" role="radiogroup" aria-label="Soil water demand basis">
+              <button data-basis="sprinkled" class="on" role="radio" aria-checked="true" title="Sprinkling demand: deficit x sprinkled land (opp + GW)">sprinkled land</button>
+              <button data-basis="all" role="radio" aria-checked="false" title="Deficit x all land of the region (Gewas opp), as if all land were sprinkled">all land</button>
+            </div>
+          </div>
+        </div>
+        <div class="kpis" id="gw-kpis"></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Trade-off: groundwater decline vs surface water demand · <span class="prd-lbl"></span></h3></div>
+            <div class="legend" id="lg-trade"></div><div class="chart" id="ch-trade"></div>
+            <div class="muted small" id="trade-note"></div></div>
+          <div class="card"><div class="card-h"><h3>Groundwater level decline, cumulative from 1 January</h3><span class="muted">cm</span></div>
+            <div class="legend" id="lg-gwt"></div><div class="chart" id="ch-gwt"></div>
+            <div class="muted small">At the slider share, without recharge: the decline only accumulates, so it is the decline at the end of each dekade relative to 1 January.</div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Decline per region at the slider share · <span class="prd-lbl"></span></h3><span class="muted">cm</span></div>
+          <div class="legend" id="lg-gwr"></div><div id="ch-gwr"></div></div>
+        <div class="card"><div class="card-h"><h3>Per region · <span class="yr-lbl"></span> · <span class="prd-lbl"></span></h3><button class="btn small" id="csv-gw">Download CSV</button></div>
+          <div id="gw-table" class="scroll-x"></div></div>
+        <div class="card muted small" id="gw-method"></div>
       </section>
 
       <!-- ============ AREAS ============ -->

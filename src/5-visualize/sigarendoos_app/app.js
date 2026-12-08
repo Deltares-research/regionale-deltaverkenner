@@ -24,9 +24,14 @@ const Q = {
   kwel: { label: 'Upward seepage (kwel)', short: 'Kwel', kind: 'mm', color: 'kwel' },
   epotk: { label: 'Potential evaporation × Kc', short: 'Kc × Epot', kind: 'mm', color: 'epot' },
   wegz: { label: 'Downward seepage |wegzijging|', short: 'Wegzijging', kind: 'mm', color: 'wegzijging' },
+  soil: { label: 'Soil water demand (see Groundwater tab)', short: 'Soil water demand', kind: 'vol' },
+  soil_from_gw: { label: 'Soil water demand taken from groundwater (slider)', short: 'Soil demand from groundwater', kind: 'vol' },
+  soil_from_sw: { label: 'Soil water demand taken from surface water (slider)', short: 'Soil demand from surface water', kind: 'vol' },
+  gww: { label: 'Groundwater demand as a water column over the land area (slider share, V / A, before Sy)', short: 'Groundwater demand (cm water)', kind: 'cm' },
+  gwl: { label: 'Groundwater level decline (slider share, Sy, no recharge)', short: 'Groundwater decline', kind: 'cm' },
 };
 const CAT_Q = { opp: 'dem_opp', gw: 'dem_gw', peil: 'dem_peil' };
-const QUANT = ['dem_total', 'dem_sw', 'dem_opp', 'dem_gw', 'dem_peil', 'tekort', 'prec', 'epotk', 'kwel', 'wegz'];
+const QUANT = ['dem_total', 'dem_sw', 'dem_opp', 'dem_gw', 'dem_peil', 'tekort', 'prec', 'epotk', 'kwel', 'wegz', 'gww', 'gwl', 'soil_from_sw'];
 const REF_CATS = {
   sw: { label: 'Demand on surface water', sig: ['opp', 'peil'], model: ['opp', 'peil', 'ow'], lhm: ['beregening', 'peilbeheer'],
     note: 'Sigarendoos opp + peil; model aanvoer opp + aanvoer peil + open water (*preliminary estimate, 10% of the area); LHM vraag beregening + peilbeheer (flushing left out: the sigarendoos has none).' },
@@ -41,6 +46,8 @@ const REF_CATS = {
 const S = {
   data: null, year: null, kc: '1', area: 'sheet', rate: false, period: 'year', cum: false, sel: ALL, tab: 'region',
   mapVar: 'dem_total', cmpVar: 'dem_total', refCat: 'sw', views: {},
+  /* groundwater option: share of the soil water demand taken from groundwater, specific yield, demand basis */
+  gwShare: 1, sy: 0.15, basis: 'sprinkled',
 };
 const $ = id => document.getElementById(id);
 const sum = a => a.reduce((x, y) => x + y, 0);
@@ -81,7 +88,7 @@ async function init() {
   $('global-status').onclick = () => setTab('checks');
   wireControls();
   const h = location.hash.slice(1);
-  if (['region', 'compare', 'reference', 'areas', 'checks'].includes(h)) setTab(h, false);
+  if (['region', 'compare', 'reference', 'groundwater', 'areas', 'checks'].includes(h)) setTab(h, false);
   const q = new URLSearchParams(location.search);
   if (q.get('regio')) { const k = D.regions.find(r => String(r.nummer) === q.get('regio') || r.key === q.get('regio')); if (k) S.sel = k.key; }
   renderAll();
@@ -92,6 +99,9 @@ const regionMeta = key => S.data.regions.find(r => r.key === key);
 const regionName = key => { const r = regionMeta(key); return r.nummer ? `${r.nummer} · ${r.naam}` : r.naam; };
 /* 'All regions' = the 21 deelregio's; sub-areas such as Kampereiland are not added (they lie inside a deelregio) */
 const keysOf = sel => sel === ALL ? S.data.regions.filter(r => r.nummer !== null).map(r => r.key) : [sel];
+/* land area of a region (sheet Gewas opp, all management types, without open water): the area a groundwater
+   extraction is spread over */
+const groundArea = key => sum(Object.values(S.data.areas[key]?.beheer ?? {}).map(z));
 const landArea = key => sum(Object.values(S.data.areas[key]?.beheer ?? {}).map(z)) + sum(Object.values(S.data.areas[key]?.open_water ?? {}).map(z));
 const tekortKey = () => S.kc === '12' ? 'tekort12' : 'tekort';
 const kcVal = () => S.kc === '12' ? 1.2 : 1;
@@ -102,12 +112,12 @@ function catArea(yr, key, cat) {
 
 /** Sum (volumes) or land-area weighted mean (mm, regions with meteo only) over regions, for one year. */
 function view(keys, year) {
-  const id = `${keys.join(',')}|${year}|${S.kc}|${S.area}`;
+  const id = `${keys.join(',')}|${year}|${S.kc}|${S.area}|${S.gwShare}|${S.sy}|${S.basis}`;
   if (S.views[id]) return S.views[id];
   const yr = yearData(year), tk = tekortKey(), kc = kcVal();
-  const v = { year, days: yr.days, s: {}, area: { opp: 0, gw: 0, peil: 0 }, land: 0 };
+  const v = { year, days: yr.days, s: {}, area: { opp: 0, gw: 0, peil: 0 }, land: 0, ground: 0 };
   const zeros = () => new Array(ND).fill(0);
-  for (const k of ['dem_opp', 'dem_gw', 'dem_peil', 'tekort', 'prec', 'kwel', 'epotk', 'wegz']) v.s[k] = zeros();
+  for (const k of ['dem_opp', 'dem_gw', 'dem_peil', 'tekort', 'prec', 'kwel', 'epotk', 'wegz', 'soil_all']) v.s[k] = zeros();
   let wsum = 0;
   for (const key of keys) {
     const r = yr.regions[key];
@@ -119,6 +129,9 @@ function view(keys, year) {
     }
     const w = keys.length === 1 ? 1 : (r.meteo ? landArea(key) : 0);
     v.land += landArea(key);
+    const Ag = groundArea(key);
+    v.ground += Ag;
+    for (let i = 0; i < ND; i++) v.s.soil_all[i] += z(r.series[tk][i]) * Ag / 1000;
     wsum += w;
     for (let i = 0; i < ND; i++) {
       v.s.tekort[i] += w * z(r.series[tk][i]);
@@ -131,6 +144,14 @@ function view(keys, year) {
   for (const k of ['tekort', 'prec', 'kwel', 'epotk', 'wegz']) v.s[k] = v.s[k].map(x => wsum ? x / wsum : 0);
   v.s.dem_sw = v.s.dem_opp.map((x, i) => x + v.s.dem_peil[i]);
   v.s.dem_total = v.s.dem_sw.map((x, i) => x + v.s.dem_gw[i]);
+  // groundwater option: soil water demand (sprinkled land = opp + GW sprinkling; or the deficit of all land), the part
+  // taken from groundwater (slider) and the decline of the groundwater level it causes, dh = V / (A x Sy) in cm,
+  // spread over the land area of the region, without recharge, lateral inflow or seepage response
+  v.s.soil = S.basis === 'all' ? v.s.soil_all : v.s.dem_opp.map((x, i) => x + v.s.dem_gw[i]);
+  v.s.soil_from_gw = v.s.soil.map(x => x * S.gwShare);
+  v.s.soil_from_sw = v.s.soil.map(x => x * (1 - S.gwShare));
+  v.s.gww = v.s.soil_from_gw.map(x => v.ground ? x / v.ground * 100 : 0);  // cm water column
+  v.s.gwl = v.s.soil_from_gw.map(x => v.ground ? x / (v.ground * S.sy) * 100 : 0);
   v.meteo = keys.some(k => yr.regions[k]?.meteo);
   return (S.views[id] = v);
 }
@@ -164,19 +185,20 @@ const periodLabel = () => S.period === 'summer' ? `summer half-year (dekade ${S.
 const sumP = arr => { const [a, b] = period(); let t = 0; for (let i = a; i <= b; i++) t += z(arr[i]); return t; };
 const daysP = days => sumP(days);
 const secs = kind => kind === 'vol' ? 86400 : 1;
-const pval = (arr, kind, days) => S.rate ? sumP(arr) / (daysP(days) * secs(kind)) : sumP(arr);
+const pval = (arr, kind, days) => S.rate && kind !== 'cm' ? sumP(arr) / (daysP(days) * secs(kind)) : sumP(arr);
 function chartVals(arr, kind, days) {
   let t = 0, td = 0;
   return arr.map((x, i) => {
     t += z(x); td += days[i];
     const v = S.cum ? t : z(x);
-    return S.rate ? v / ((S.cum ? td : days[i]) * secs(kind)) : v;
+    return S.rate && kind !== 'cm' ? v / ((S.cum ? td : days[i]) * secs(kind)) : v;
   });
 }
-const unit = kind => kind === 'vol' ? (S.rate ? 'm³/s' : 'm³') : (S.rate ? 'mm/d' : 'mm');
+const unit = kind => kind === 'cm' ? 'cm' : kind === 'vol' ? (S.rate ? 'm³/s' : 'm³') : (S.rate ? 'mm/d' : 'mm');
 function fmt(x, kind) {
   if (!Number.isFinite(x)) return '–';
   const a = Math.abs(x);
+  if (kind === 'cm') return a >= 100 ? x.toFixed(0) : a >= 10 ? x.toFixed(1) : x.toFixed(2);
   const t = s => s.replace(/^-(0\.0+)$/, '$1');
   if (kind === 'vol' && S.rate) return t(a >= 100 ? x.toFixed(0) : a >= 10 ? x.toFixed(1) : a >= 1 ? x.toFixed(2) : a >= 0.01 ? x.toFixed(3) : x === 0 ? '0' : x.toPrecision(2));
   if (kind === 'vol') { if (a >= 1e9) return (x / 1e9).toFixed(2) + 'G'; if (a >= 1e6) return (x / 1e6).toFixed(a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2) + 'M'; if (a >= 1e3) return (x / 1e3).toFixed(0) + 'k'; return x.toFixed(0); }
@@ -610,6 +632,108 @@ function renderReference() {
   S.refCSV = () => downloadCSV(`sigarendoos_vs_model_lhm_${R.year}_${S.period}_kc${S.kc}_${S.area}.csv`, hdr.map(h => h === 'Region' ? h : `${h} (${unit('vol')})`), data);
 }
 
+/* ------------------------------------------------------------- groundwater */
+/* totals for the period (never rates: a decline is a cumulative quantity) */
+function gwStats(keys, year) {
+  const v = view(keys, year), V = sumP(v.s.soil), A = v.ground, Sy = S.sy;
+  const perCm = A * Sy / 100;                        // m3 of water per cm of groundwater level over A
+  const w100 = A ? V / A * 100 : 0;                 // water column (cm) if all soil demand came from groundwater
+  const d100 = perCm ? V / perCm : 0;                // decline (cm) if all soil demand came from groundwater
+  const wbGw = sumP(v.s.dem_gw);                     // what the workbook already takes from groundwater
+  return { v, V, A, perCm, w100, w: S.gwShare * w100, d100, d: S.gwShare * d100, fromGw: S.gwShare * V, fromSw: (1 - S.gwShare) * V,
+    wbShare: V ? wbGw / V : 0, wbGw };
+}
+const pctS = x => `${Math.round(x * 100)}%`;
+
+function renderGroundwater() {
+  const keys = keysOf(S.sel), g = gwStats(keys, S.year), go = gwStats(keys, otherYear());
+  const basis = S.basis === 'all' ? 'deficit × all land (as if all land were sprinkled)' : 'sprinkling demand of the sprinkled land (opp + GW)';
+  $('gw-title').textContent = `${selLabel()}: soil water demand from groundwater instead of surface water`;
+  $('gw-sub').textContent = `${S.year} · ${periodLabel()} · Kc = ${kcVal()} · soil water demand = ${basis} · spread over ${fmtKm2(g.A)} land · Sy = ${S.sy}`;
+  $('gw-share').value = Math.round(S.gwShare * 100);
+  $('gw-share-lbl').textContent = `${pctS(S.gwShare)} from groundwater · ${pctS(1 - S.gwShare)} from surface water`;
+  $('gw-mark').style.left = `calc(${g.wbShare * 100}% + ${(0.5 - g.wbShare) * 16}px)`;
+  $('gw-mark').title = `Workbook: ${pctS(g.wbShare)} from groundwater`;
+  $('gw-mark-lbl').innerHTML = `▲ the workbook's split: ${pctS(g.wbShare)} of the soil water demand is sprinkling from groundwater (${fmt(g.wbGw, 'vol')} m³ → ${fmt(g.wbShare * g.d100, 'cm')} cm decline).`
+    + (S.basis === 'all' ? ' The rest of the all-land deficit is not supplied at all in the workbook.' : '');
+
+  const k = (label, val, sub) => `<div class="kpi"><div class="l">${label}</div><div class="v">${val}</div><div class="s">${sub}</div></div>`;
+  $('gw-kpis').innerHTML =
+    k('Soil water demand', `${fmt(g.V, 'vol')} m³`, `${otherYear()}: ${fmt(go.V, 'vol')} m³`)
+    + k(`${swatch(col('gw'))} From groundwater (${pctS(S.gwShare)})`, `${fmt(g.fromGw, 'vol')} m³`, `${otherYear()}: ${fmt(go.fromGw, 'vol')} m³`)
+    + k(`Groundwater demand as water column`, `${fmt(g.w, 'cm')} cm`, `V / A, before Sy · all from groundwater: ${fmt(g.w100, 'cm')} cm · ${otherYear()}: ${fmt(go.w, 'cm')} cm`)
+    + k(`Groundwater level decline`, `${fmt(g.d, 'cm')} cm`, `all from groundwater: ${fmt(g.d100, 'cm')} cm · ${otherYear()}: ${fmt(go.d, 'cm')} cm`)
+    + k(`${swatch(col('opp'))} From surface water (${pctS(1 - S.gwShare)})`, `${fmt(g.fromSw, 'vol')} m³`, `${otherYear()}: ${fmt(go.fromSw, 'vol')} m³`)
+    + k('1 cm of decline ≙', `${fmt(g.perCm, 'vol')} m³`, `of surface water demand (A × Sy × 0.01 m)`);
+
+  // trade-off: x = groundwater decline (cm), y = remaining surface water demand (m3); one line per year
+  const host = $('ch-trade');
+  host.innerHTML = '';
+  const W = Math.max(360, host.clientWidth || 600), H = 260, m = { l: 60, r: 16, t: 12, b: 36 };
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Trade-off between groundwater decline and surface water demand' }, host);
+  const ys = S.years.map(y => ({ y, s: gwStats(keys, y) }));
+  const sx = niceScale(0, Math.max(...ys.map(o => o.s.d100), 1e-9), 5), sy = niceScale(0, Math.max(...ys.map(o => o.s.V), 1), 5);
+  const X = x => m.l + (x - sx.min) / (sx.max - sx.min) * (W - m.l - m.r), Y = x => m.t + (H - m.t - m.b) * (1 - (x - sy.min) / (sy.max - sy.min));
+  const gr = el('g', { class: 'grid' }, svg), tk = el('g', { class: 'tick' }, svg);
+  for (const t of sy.ticks) { el('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }, gr); el('text', { x: m.l - 6, y: Y(t) + 3.5, 'text-anchor': 'end' }, tk, axisFmt(t)); }
+  for (const t of sx.ticks) { el('line', { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b }, gr); el('text', { x: X(t), y: H - m.b + 14, 'text-anchor': 'middle' }, tk, axisFmt(t)); }
+  el('text', { x: (m.l + W - m.r) / 2, y: H - 4, 'text-anchor': 'middle' }, svg, 'groundwater level decline (cm)');
+  el('text', { x: 12, y: (m.t + H - m.b) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})` }, svg, 'surface water demand (m³)');
+  for (const { y, s } of ys) {
+    const c = col('y' + y), cur = y === S.year;
+    const ln = el('line', { x1: X(0), y1: Y(s.V), x2: X(s.d100), y2: Y(0), 'stroke-width': cur ? 2.5 : 1.5 }, svg);
+    ln.style.stroke = c; if (!cur) ln.setAttribute('stroke-dasharray', '5 4');
+    // workbook split (hollow) and slider (filled)
+    const pw = el('circle', { cx: X(s.wbShare * s.d100), cy: Y((1 - s.wbShare) * s.V), r: 5, fill: 'var(--surface-1)', 'stroke-width': 2 }, svg); pw.style.stroke = c;
+    const ps = el('circle', { cx: X(s.d), cy: Y(s.fromSw), r: cur ? 6 : 4.5, stroke: 'var(--surface-1)', 'stroke-width': 2 }, svg); ps.style.fill = c;
+    ps.addEventListener('mousemove', ev => showTip(`<div class="tt-h">${y} · ${pctS(S.gwShare)} from groundwater</div><div>Decline <b>${fmt(s.d, 'cm')} cm</b></div><div>Surface water demand <b>${fmt(s.fromSw, 'vol')} m³</b></div>`, ev));
+    ps.addEventListener('mouseleave', hideTip);
+  }
+  legend('lg-trade', [...ys.map(o => ({ label: String(o.y), color: col('y' + o.y), kind: o.y === S.year ? 'ln' : 'ln dash' })),
+    { label: 'slider', color: 'var(--text-secondary)', kind: 'dot' }, { label: "○ workbook's split", color: 'transparent', kind: 'sw' }]);
+  $('trade-note').textContent = `Moving the whole soil water demand from surface water (left end of each line) to groundwater (right end). The slope is A × Sy: every cm of decline replaces ${fmt(g.perCm, 'vol')} m³ of surface water demand in ${selLabel()}.`;
+
+  // cumulative decline per dekade, both years, at the slider share
+  const lines = S.years.map(y => {
+    const v = view(keys, y); let t = 0;
+    return { label: String(y), color: col('y' + y), dash: y !== S.year, values: v.s.gwl.map(x => (t += z(x))) };
+  });
+  legend('lg-gwt', lines.map(l => ({ label: l.label, color: l.color, kind: l.dash ? 'ln dash' : 'ln' })));
+  timeChart($('ch-gwt'), { lines, kind: 'cm', noCum: true, height: 260 });
+
+  // per region
+  const regs = S.data.regions.map(r => ({ r, s: S.years.map(y => gwStats([r.key], y)) }));
+  const iy = S.years.indexOf(S.year);
+  regs.sort((a, b) => b.s[iy].d - a.s[iy].d);
+  const ser = S.years.map(y => ({ label: String(y), color: col('y' + y) }));
+  legend('lg-gwr', ser);
+  barRows($('ch-gwr'), regs.map(({ r, s }) => ({
+    label: `${r.nummer ?? ''} ${r.naam}`.trim(), sel: S.sel === r.key, values: s.map(o => o.d), onClick: () => selectRegion(r.key),
+    tip: `<div class="tt-h">${esc(regionName(r.key))}</div><table>${S.years.map((y, j) => `<tr><td>${swatch(col('y' + y))}</td><td>${y}</td><td class="v">${fmt(s[j].d, 'cm')} cm decline</td><td class="v">${fmt(s[j].w, 'cm')} cm water</td><td class="v">${fmt(s[j].fromGw, 'vol')} m³</td></tr>`).join('')}</table>`,
+  })), ser, { fmt: x => fmt(x, 'cm'), valueAll: true });
+
+  // table (selected year)
+  const cols = ['Region', 'Land area (km²)', 'Soil water demand (m³)', 'Workbook share from GW', `GW demand at ${pctS(S.gwShare)} (cm water)`, 'Decline, workbook split (cm)',
+    'Decline, all from GW (cm)', `Decline at ${pctS(S.gwShare)} (cm)`, `From GW at ${pctS(S.gwShare)} (m³)`, `From SW at ${pctS(S.gwShare)} (m³)`, 'm³ per cm decline'];
+  const rows = [...S.data.regions.map(r => r.key), ALL].map(key => {
+    const s = gwStats(keysOf(key), S.year);
+    return [key, s.A / 1e6, s.V, s.wbShare, s.w, s.wbShare * s.d100, s.d100, s.d, s.fromGw, s.fromSw, s.perCm];
+  });
+  const f = (x, j) => j === 1 ? x.toFixed(0) : j === 3 ? pctS(x) : [4, 5, 6, 7].includes(j) ? fmt(x, 'cm') : fmt(x, 'vol');
+  $('gw-table').innerHTML = `<table class="dt"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>`
+    + rows.map(r => `<tr data-k="${esc(r[0])}" class="${S.sel === r[0] ? 'sel' : ''}"><td class="l">${r[0] === ALL ? "<b>All deelregio's</b>" : esc(regionName(r[0]))}</td>${r.slice(1).map((x, j) => `<td>${f(x, j + 1)}</td>`).join('')}</tr>`).join('')
+    + '</tbody></table>';
+  $('gw-table').querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => selectRegion(tr.dataset.k));
+  S.gwCSV = () => downloadCSV(`sigarendoos_grondwater_${S.year}_${S.period}_share${Math.round(S.gwShare * 100)}_sy${S.sy}_${S.basis}_kc${S.kc}.csv`, cols, rows);
+
+  $('gw-method').innerHTML = `<b>Method.</b> Groundwater demand as water column = V<sub>gw</sub> / A; decline Δh = V<sub>gw</sub> / (A × Sy), with V<sub>gw</sub> the soil water demand taken from groundwater
+    (slider share × soil water demand over the period), A the land area of the region (sheet <i>Gewas opp</i>, all management types, without
+    open water) and Sy the specific yield. It is a first-order upper bound: the extraction is spread evenly over the region, and the extra
+    recharge, lateral inflow, changed seepage (kwel/wegzijging) and reduced drainage that a lower groundwater level causes are ignored,
+    as is the demand that remains unmet. The level management demand of the open water (peil) is not soil water demand and stays on surface water.
+    Sy is not in the workbooks: about 0.1–0.25 for sand, lower for clay and peat.`;
+}
+
 /* ------------------------------------------------------------------- areas */
 function renderAreas() {
   const D = S.data, B = D.beheer;
@@ -695,6 +819,7 @@ function renderAll() {
   if (S.tab === 'compare') safe('compare', renderCompare);
   if (S.tab === 'reference') safe('reference', renderReference);
   if (S.tab === 'areas') safe('areas', renderAreas);
+  if (S.tab === 'groundwater') safe('groundwater', renderGroundwater);
   if (S.tab === 'checks') safe('checks', renderChecks);
 }
 function setTab(t, render = true) {
@@ -719,6 +844,11 @@ function wireControls() {
   seg('period-seg', 'period', p => { S.period = p; renderAll(); });
   seg('cum-seg', 'cum', c => { S.cum = c === '1'; renderAll(); });
   seg('refcat-seg', 'cat', c => { S.refCat = c; renderAll(); });
+  seg('basis-seg', 'basis', b => { S.basis = b; S.views = {}; renderAll(); });
+  const gwIn = () => { S.gwShare = +$('gw-share').value / 100; S.views = {}; renderAll(); };
+  $('gw-share').oninput = gwIn;
+  $('sy').oninput = () => { const x = +$('sy').value; if (x > 0 && x <= 1) { S.sy = x; S.views = {}; renderAll(); } };
+  $('csv-gw').onclick = () => S.gwCSV?.();
   $('map-var').onchange = e => { S.mapVar = e.target.value; S.cmpVar = S.mapVar; $('cmp-var').value = S.cmpVar; renderAll(); };
   $('cmp-var').onchange = e => { S.cmpVar = e.target.value; S.mapVar = S.cmpVar; $('map-var').value = S.mapVar; renderAll(); };
   $('csv').onclick = e => { e.preventDefault(); regionCSV(); };

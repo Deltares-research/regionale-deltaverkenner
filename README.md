@@ -109,6 +109,11 @@ against the area tables (`Open water opp`, `Gewas opp`).
 - **Compare regions**: any quantity for both years; table of all regions (CSV).
 - **Model & LHM (2018)**: the sigarendoos 2018 demand next to the regional model (summary output, via `regiobalans.json`:
   export the region app first) and LHM 4.3.3, per category, plus a check that both use the same P, Epot, kwel and wegzijging.
+- **Groundwater option**: a slider moves the soil water demand (sprinkling demand of the sprinkled land, or the deficit of
+  all land) between surface water and groundwater, and shows the groundwater demand as a water column over the land area
+  (V / A) and the groundwater level decline it would cause, Δh = V / (A × Sy), with the specific yield Sy as an input
+  (default 0.15). A first-order upper bound: spread evenly over the region, no recharge, lateral inflow or seepage
+  response. The trade-off chart shows how many m³ of surface water demand one cm of decline replaces (A × Sy × 0.01 m).
 - **Areas & Kc**: area per management type and land use, the demand areas of the workbook vs the area tables, and the
   Kc table (`Kc_vector`, which the demand formulas do not use).
 - **Checks**: all workbook checks.
