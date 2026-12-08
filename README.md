@@ -90,6 +90,37 @@ URL parameters: `?regio=17&unit=m3s&scenario=baseline` (unit mm, mmd, m3 or m3s)
 Offline version: `python src/5-visualize/regiobalans_app/build_standalone.py --export` writes `dist/regiobalans/`
 (`regiobalans.html` with all data built in, plus `start_regiobalans.bat`).
 
+Sigarendoos water demand
+------------------------
+
+Interactive web app for the *sigarendoos* (back-of-the-envelope) estimate of the water demand per deelregio,
+for the meteorological years 1976 and 2018 (`data/4-output/YYYYMMDD/sigarendoos<YEAR>.xlsx`).
+
+    python src/5-visualize/sigarendoos_app/serve.py --export
+
+This exports the workbooks with `src/4-analyze/sigarendoos.py` to `data/5-visualization/sigarendoos/sigarendoos.json`
+and opens the app. The workbook is a bucket without storage: per dekade, deficit = max(0, Kc × Epot + |wegzijging| − P − kwel)
+with Kc = 1 (or 1.2), and demand = deficit × area for open water under level management (*peil*), land sprinkled from
+groundwater and land sprinkled from surface water. The exporter re-computes every formula and checks the demand areas
+against the area tables (`Open water opp`, `Gewas opp`).
+
+- **Region**: demand by source per dekade (other year as a line), the bucket terms, cumulative deficit for both years and
+  both Kc, meteo of both years, and a demand table next to the regional model and LHM (2018).
+- **Compare regions**: any quantity for both years; table of all regions (CSV).
+- **Model & LHM (2018)**: the sigarendoos 2018 demand next to the regional model (summary output, via `regiobalans.json`:
+  export the region app first) and LHM 4.3.3, per category, plus a check that both use the same P, Epot, kwel and wegzijging.
+- **Areas & Kc**: area per management type and land use, the demand areas of the workbook vs the area tables, and the
+  Kc table (`Kc_vector`, which the demand formulas do not use).
+- **Checks**: all workbook checks.
+
+Switches: year, Kc = 1 / 1.2, *Areas: workbook* (as in the demand sheets) or *Areas: area tables* (corrected), totals
+or rates (mm/d, m³/s), whole year or summer half-year (dekade 10–27).
+Findings in the delivery of 2026-12-08: the open water area of the peil demand differs from the area tables for
+Deelregio 2–10 (e.g. Deelregio 2 uses 0 instead of 68.5 km², 3–9 all use 36.3 km², the value of Deelregio 21);
+Kampereiland has no meteo in 1976; the dekade lengths of 1976 ignore the leap day.
+
+Offline version: `python src/5-visualize/sigarendoos_app/build_standalone.py --export` writes `dist/sigarendoos/`.
+
 LHM reference
 -------------
 

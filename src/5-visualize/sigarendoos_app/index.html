@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sigarendoos water demand - regionale deltaverkenner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="topbar">
+    <div class="brand">
+      <h1>Sigarendoos water demand</h1>
+      <span class="sub" id="dataset-meta"></span>
+    </div>
+    <div class="seg" id="year-seg" role="radiogroup" aria-label="Year"></div>
+    <div class="seg" id="kc-seg" role="radiogroup" aria-label="Crop factor">
+      <button data-kc="1" class="on" role="radio" aria-checked="true" title="Out = Epot + |wegzijging|, as in the demand sheets">Kc = 1</button>
+      <button data-kc="12" role="radio" aria-checked="false" title="Out = 1.2 × Epot + |wegzijging| (sheet Tekort Kc=1.2)">Kc = 1.2</button>
+    </div>
+    <div class="seg" id="area-seg" role="radiogroup" aria-label="Area source">
+      <button data-area="sheet" class="on" role="radio" aria-checked="true" title="Areas in row 2 of the Watervraag sheets (what the workbook uses)">Areas: workbook</button>
+      <button data-area="tables" role="radio" aria-checked="false" title="Areas from the pivot tables Open water opp and Gewas opp (corrects the peil area of Deelregio 2-10)">Areas: area tables</button>
+    </div>
+    <div class="seg" id="rate-seg" role="radiogroup" aria-label="Units">
+      <button data-rate="0" class="on" role="radio" aria-checked="true">mm · m³</button>
+      <button data-rate="1" role="radio" aria-checked="false" title="Rates: divided by the days (mm/d) or seconds (m³/s) of the dekade or period">mm/d · m³/s</button>
+    </div>
+    <div id="global-status" class="status-pill" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="region" class="on">Region</button>
+    <button role="tab" data-tab="compare">Compare regions</button>
+    <button role="tab" data-tab="reference">Model &amp; LHM (2018)</button>
+    <button role="tab" data-tab="areas">Areas &amp; Kc</button>
+    <button role="tab" data-tab="checks">Checks</button>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="card-h">
+        <h2>Deelregio</h2>
+        <label class="ctl inline small">Map <select id="map-var"></select></label>
+      </div>
+      <div id="map" class="map"></div>
+      <div id="map-legend" class="map-legend"></div>
+      <div class="muted small" id="map-note"></div>
+      <ul id="region-list" class="plist" role="listbox" aria-label="Regions"></ul>
+    </aside>
+
+    <main>
+      <div class="timebar card">
+        <span class="lbl muted">Period</span>
+        <div class="seg" id="period-seg" role="radiogroup" aria-label="Period">
+          <button data-period="year" class="on" role="radio" aria-checked="true">Whole year</button>
+          <button data-period="summer" role="radio" aria-checked="false" title="Zomerhalfjaar: dekade 10-27, 1 April - 30 September">Summer half-year</button>
+        </div>
+        <div class="seg" id="cum-seg" role="radiogroup" aria-label="Chart values">
+          <button data-cum="0" class="on" role="radio" aria-checked="true">Per dekade</button>
+          <button data-cum="1" role="radio" aria-checked="false" title="Running totals from 1 January">Cumulative</button>
+        </div>
+        <span class="muted small" id="setting-note"></span>
+      </div>
+      <div id="area-warn" class="warn-note" hidden></div>
+
+      <!-- ============ REGION ============ -->
+      <section id="tab-region" class="tab on">
+        <div class="title-row">
+          <h2 id="region-title"></h2>
+          <div class="muted" id="region-sub"></div>
+        </div>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid-2 wide-left">
+          <div class="card"><div class="card-h"><h3>Water demand by source <span class="per-lbl"></span> · <span class="yr-lbl"></span></h3><span class="muted vol-lbl"></span></div>
+            <div class="legend" id="lg-dem"></div><div class="chart" id="ch-dem"></div>
+            <div class="muted small">Demand = deficit × area of the source: open water under level management (peil), land sprinkled from
+              groundwater (GW) and from surface water (opp). Dashed line: total demand in the other year.</div></div>
+          <div class="card"><div class="card-h"><h3>Demand · <span class="prd-lbl"></span></h3></div><div id="dem-table"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Bucket terms <span class="per-lbl"></span> · <span class="yr-lbl"></span>: inputs up, outputs down; line = deficit</h3><span class="muted mm-lbl"></span></div>
+          <div class="legend" id="lg-buck"></div><div class="chart" id="ch-buck"></div>
+          <div class="muted small">Deficit (tekort) = max(0, Out − In) per dekade, with In = P + kwel and Out = Kc × Epot + |wegzijging|. No storage:
+            a surplus in one dekade does not reduce the deficit in the next.</div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Cumulative deficit, both years and both Kc</h3><span class="muted">mm</span></div>
+            <div class="legend" id="lg-cumdef"></div><div class="chart" id="ch-cumdef"></div></div>
+          <div class="card"><div class="card-h"><h3>Meteo <span class="per-lbl"></span>: 1976 and 2018</h3><span class="muted mm-lbl"></span></div>
+            <div class="legend" id="lg-met"></div><div class="chart" id="ch-met"></div></div>
+        </div>
+        <details class="card">
+          <summary><h3 class="inline">Data table (all dekaden) · <span class="yr-lbl"></span></h3> <button class="btn small" id="csv">Download CSV</button></summary>
+          <div id="data-table" class="scroll-x"></div>
+        </details>
+      </section>
+
+      <!-- ============ COMPARE ============ -->
+      <section id="tab-compare" class="tab">
+        <div class="card">
+          <div class="card-h"><h3 id="cmp-title"></h3><label class="ctl inline">Quantity <select id="cmp-var"></select></label></div>
+          <p class="muted small">Both years for the chosen period, sorted by the selected year. Click a row to open that region.</p>
+          <div class="legend" id="lg-cmp"></div><div id="ch-compare"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>All regions · <span class="prd-lbl"></span></h3><span><span class="muted vol-lbl"></span> <button class="btn small" id="csv-cmp">Download CSV</button></span></div>
+          <div id="cmp-table" class="scroll-x"></div>
+        </div>
+      </section>
+
+      <!-- ============ REFERENCE ============ -->
+      <section id="tab-reference" class="tab">
+        <div class="card">
+          <div class="card-h"><h3 id="ref-title"></h3>
+            <div class="seg" id="refcat-seg" role="radiogroup" aria-label="Demand category">
+              <button data-cat="sw" class="on" role="radio" aria-checked="true">Surface water total</button>
+              <button data-cat="opp" role="radio" aria-checked="false">Sprinkling (sw)</button>
+              <button data-cat="gw" role="radio" aria-checked="false">Sprinkling (gw)</button>
+              <button data-cat="peil" role="radio" aria-checked="false">Level management</button>
+            </div></div>
+          <p class="muted small" id="ref-sub"></p>
+          <div class="legend" id="lg-ref"></div><div id="ch-ref"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Selected category per dekade · <span class="sel-lbl"></span></h3><span class="muted vol-lbl"></span></div>
+            <div class="legend" id="lg-reft"></div><div class="chart" id="ch-reft"></div></div>
+          <div class="card"><div class="card-h"><h3>Inputs: sigarendoos 2018 vs regional model · <span class="sel-lbl"></span></h3><span class="muted">mm per year</span></div>
+            <div id="ref-inputs"></div>
+            <div class="muted small">Same meteorological year; differences show whether both use the same P, Epot, kwel and wegzijging.
+              The model's values are means over its computed area.</div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Per region · <span class="prd-lbl"></span></h3><span><span class="muted vol-lbl"></span> <button class="btn small" id="csv-ref">Download CSV</button></span></div>
+          <div id="ref-table" class="scroll-x"></div></div>
+      </section>
+
+      <!-- ============ AREAS ============ -->
+      <section id="tab-areas" class="tab">
+        <div class="card"><div class="card-h"><h3>Area by management type per region (land, sheet Gewas opp)</h3><span class="muted">km²</span></div>
+          <div class="legend" id="lg-area"></div><div id="ch-area"></div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-h"><h3>Land use × management · <span class="sel-lbl"></span></h3><span class="muted">km²</span></div>
+            <div id="crop-table" class="scroll-x"></div></div>
+          <div class="card"><div class="card-h"><h3>Demand areas: workbook vs area tables</h3><span class="muted">km²</span></div>
+            <div id="darea-table" class="scroll-x"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>Kc per land use and dekade (sheet Kc_vector)</h3></div>
+          <p class="muted small">Not used by the demand formulas of the workbook, which take Kc = 1 (or 1.2) for every land use.</p>
+          <div id="kc-table" class="scroll-x"></div></div>
+      </section>
+
+      <!-- ============ CHECKS ============ -->
+      <section id="tab-checks" class="tab">
+        <div class="card">
+          <h3>Workbook checks (run on export, Python)</h3>
+          <p class="muted small">The export re-computes every formula of the workbooks (influxes, outfluxes, deficit, sums, demand = deficit × area)
+            and compares the areas of the demand sheets with the pivot tables <i>Open water opp</i> and <i>Gewas opp</i>.</p>
+          <div id="checks-table" class="scroll-x"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
