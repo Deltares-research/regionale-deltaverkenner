@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensitivity analysis · Deelregio 17</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <p class="eyebrow">REGIONALE DELTAVERKENNER · MODEL EXPLORER</p>
+    <h1>Sensitivity analysis <span>Deelregio 17</span></h1>
+    <p>How do the level target and capillary rise affect the regional water balance?</p>
+    <p class="source" id="source"></p>
+  </div>
+</header>
+<main class="wrap">
+  <div class="notice"><strong>Exploratory results, not validated predictions.</strong> The level target is a storage fraction, not a measured groundwater level. Capillary limits and open-water parameters are assumptions; the Staring coupling is switched off. Zone 2 starts full, without a spin-up period.</div>
+  <section class="controls card" aria-label="View controls">
+    <label>Period <select id="period"><option value="year">Whole year</option><option value="summer">Summer half-year</option></select></label>
+    <label>Quantity <select id="metric"></select></label>
+    <label>Selected case <select id="case"></select></label>
+    <button id="download" type="button">Download results CSV</button>
+  </section>
+  <p class="context" id="context"></p>
+  <section class="cards" id="highlights" aria-label="Selected case overview"></section>
+  <section class="two-col">
+    <div class="card">
+      <div class="card-head"><div><p class="eyebrow">24 GRID CASES</p><h2>Sensitivity matrix</h2></div><span class="unit" id="matrix-unit"></span></div>
+      <p class="muted">Choose a cell to inspect a case. Rows are multipliers on the fixed maximum capillary rise; columns are the common level target for all “+ peil” profiles.</p>
+      <div id="matrix" class="scroll"></div>
+      <p class="muted">Colour is relative to the minimum and maximum of this matrix, not a measure of model certainty.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><p class="eyebrow">REFERENCE CASES</p><h2>Original management values</h2></div></div>
+      <p class="muted">The reference uses 0.6 for non-irrigated + peil and 0.8 for irrigated + peil. It is not a single grid fraction.</p>
+      <div id="references"></div>
+      <p class="muted">R1 (factor 1.0) is the baseline for displayed differences. Select R2 or R3 to inspect higher capillary limits without changing the level targets.</p>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><div><p class="eyebrow">GRID RESPONSE</p><h2 id="response-title"></h2></div><span class="unit" id="response-unit"></span></div>
+    <p class="muted">Lines connect only the modelled grid cases; reference cases have mixed level targets and are not placed on this axis.</p>
+    <div class="legend" id="response-legend"></div>
+    <div id="response-chart" class="chart"></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><div><p class="eyebrow">TEMPORAL RESPONSE</p><h2 id="time-title"></h2></div><span class="unit" id="time-unit">million m³ / dekade</span></div>
+    <p class="muted">Selected case compared with R1. Shading indicates the workbook’s summer half-year. Period selection does not filter this chart.</p>
+    <div class="legend"><span><i class="swatch selected"></i>Selected case</span><span><i class="swatch baseline"></i>R1 baseline</span></div>
+    <div id="time-chart" class="chart"></div>
+    <p class="muted" id="time-note"></p>
+  </section>
+  <section class="card">
+    <div class="card-head"><div><p class="eyebrow">CASE DETAIL</p><h2>Water balance indicators</h2></div><span class="unit">selected period</span></div>
+    <p class="muted">Differences are absolute changes relative to R1; percentage ratios are in percentage points.</p>
+    <div id="detail" class="scroll"></div>
+    <p class="muted" id="checks"></p>
+  </section>
+  <details class="card">
+    <summary>Definitions and limitations</summary>
+    <ul>
+      <li>Total from outside = external open-water intake + groundwater irrigation + flushing. Level-management supply and surface-water irrigation are internal withdrawals, not additional external inputs.</li>
+      <li>The grid applies the same level fraction to every “+ peil” management type. Reference cases retain the separate management values. A fraction is the proportion of zone 2 storage capacity, not a real water level.</li>
+      <li>Capillary multipliers apply to the fixed maximum per soil type: 10 mm/dekade for sand, loam, peaty soil and peat; 5 for clay and loam mixture. Actual rise can be lower. The groundwater-dependent Staring coupling is off.</li>
+      <li>Sprinkling rule 1 fills only to the required target. The analysis varies level fraction and capillary factor; it does not calculate new rule-0 or Staring-coupled cases.</li>
+      <li>The model's residual soil-water shortage is not the whole potential ET minus actual ET: moisture stress also reduces actual ET.</li>
+      <li>Summer boundaries come from the workbook. All cases share the same baseline land use and meteorology/seepage scenario for Deelregio17. Re-run the analysis if assumptions change.</li>
+      <li>Model balances and source workbook checks are not independent validation. The full initial land storage affects absolute annual results. Modelled flows are not necessarily measurements or actual deliveries.</li>
+    </ul>
+  </details>
+</main>
+<footer class="wrap">Source and model run date shown above · offline viewer</footer>
+<script src="app.js"></script>
+</body>
+</html>

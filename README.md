@@ -3,6 +3,28 @@ regionale-deltaverkenner
 
 A short description of your project
 
+Sensitivity analysis: Deelregio 17
+-----------------------------------
+
+Build the offline viewer for the 10 December 2026 peil × capillary-rise sensitivity workbook:
+
+    python src/5-visualize/gevoeligheid_app/build_standalone.py
+
+This requires `openpyxl` and writes `dist/gevoeligheid_deelregio17/gevoeligheid.html`. Open the
+HTML file directly in a modern browser, or distribute it on its own. Supply `--input PATH` and
+`--out PATH` to select the source workbook and output file.
+
+The viewer compares the 24 uniform level-target grid cases and three mixed-management reference
+cases, for the whole year or summer half-year, with a sensitivity matrix, response curves, per-dekade
+comparison to R1 and a CSV download. Values are computed from the workbook's raw dekade output,
+and checked against cached annual/summer totals when available. It checks the input's Region 17
+scenario and key assumptions rather than applying these labels to a different analysis.
+
+These are exploratory model results, not validated predictions. The level target is a fraction of
+zone 2 storage, not a measured level; capillary and open-water parameters are assumptions; the
+Staring coupling is off; and zone 2 starts full without spin-up. The separate irrigation-rule and
+Staring comparisons described in the accompanying document are not cases in this workbook.
+
 Water balance inspector
 -----------------------
 
@@ -172,3 +194,40 @@ Project Organization
         ├── 3-model         <- Scripts to run model and convert or compress model results, from 3-input to 4-output.
         ├── 4-analyze       <- Scripts to post-process model results, from 4-output to 5-visualization.
         └── 5-visualize     <- Scripts for visualisation of your results, from 5-visualization to ./report/figures.
+Sensitivity analysis: how the water balance shifts
+--------------------------------------------------
+
+Interactive web app for the peil × capillary-rise sensitivity analysis of all regions
+(`data/4-output/YYYYMMDD/gevoeligheid_peil_capillair_<Regio>.xlsx`, loose or in `gevoeligheid_alle_regios.zip`,
+plus the summary `overzicht_gevoeligheid_peil_capillair_alle_regios.xlsx`). Each workbook has 24 grid cases
+(streefpeil_fractie 0.2–1.0 for all '+ peil' types × factor 1.0 / 1.2 / 1.5 on max_capillaire_opstijging) and the
+region's own streefpeil values (0.6 / 0.8 / 0.8) × the same factors.
+
+    python src/5-visualize/gevoeligheid_balans_app/serve.py --export
+
+This exports the workbooks with `src/4-analyze/gevoeligheid_balans.py` to
+`data/5-visualization/gevoeligheid_balans/gevoeligheid_balans.json` and opens the app. The workbooks give the land and
+open water fluxes per case and dekade but no kwel, wegzijging or storage of the land; the exporter adds the region's
+kwel and wegzijging series and closes three balances per case and dekade (land, open water, region; storage change
+closes each). Kwel per dekade = open water kwel / open water area; wegzijging likewise where all open water is under
+level management, otherwise the input series from `regiobalans.json` (export the region app first). Both are checked
+against the totals in the workbooks (Parameters H); the land storage of Deelregio17 (reference) is −14.3 Mm³, as in the
+accompanying note. The open water's outflow to the land is the land's intake (opp + peil + doorspoeling): when the bucket
+without level management is empty, part of it enters through *extern* without being booked as *onttrekking voor land*.
+
+- **Balance change**: pick a reference and a case (or click the grid of all cases, coloured by the change of a chosen
+  quantity), KPIs, a short explanation, where the change comes from and where it goes per balance, the water balance
+  figure of the case with the change per flux, the balance table (CSV), the change per dekade and the cumulative storage.
+- **Response to the parameters**: any quantity against streefpeil_fractie per capillary factor, and the balance shift per
+  streefpeil_fractie and per capillary factor.
+- **Compare regions**: the change per region, and a table of all regions (CSV).
+- **Checks & method**: all checks (workbook caches, control sheet, seepage totals, areas, closure, open water storage
+  bounds, summary workbook) and how the balances are made.
+
+Units Mm³ or mm over the region's computed area (land + open water); whole year, summer or winter half-year.
+URL: `?regio=17`, tab as `#change`, `#response`, `#compare`, `#checks`. Tests: `python -m unittest tests.test_gevoeligheid_balans`.
+Zone 2 starts full without a spin-up, so the land loses storage in every case (up to ~185 mm in Deelregio1); this
+affects absolute numbers more than the differences between cases.
+
+Offline version: `python src/5-visualize/gevoeligheid_balans_app/build_standalone.py --export` writes
+`dist/gevoeligheid_balans/` (`gevoeligheid_balans.html` with all data built in, plus `start_gevoeligheid_balans.bat`).

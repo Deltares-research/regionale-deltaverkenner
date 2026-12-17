@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensitivity: water balance - regionale deltaverkenner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="topbar">
+    <div class="brand">
+      <h1>Sensitivity analysis: how the water balance shifts</h1>
+      <span class="sub" id="dataset-meta"></span>
+    </div>
+    <div class="seg" id="period-seg" role="radiogroup" aria-label="Period">
+      <button data-period="year" class="on" role="radio" aria-checked="true">Whole year</button>
+      <button data-period="summer" role="radio" aria-checked="false" title="Zomerhalfjaar: dekade 10-27, 1 April - 30 September">Summer half-year</button>
+      <button data-period="winter" role="radio" aria-checked="false" title="Dekade 1-9 and 28-36">Winter half-year</button>
+    </div>
+    <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
+      <button data-unit="vol" class="on" role="radio" aria-checked="true">Mm³</button>
+      <button data-unit="mm" role="radio" aria-checked="false" title="Millimetres over the computed area of the region (land + open water)">mm</button>
+    </div>
+    <div id="global-status" class="status-pill" aria-live="polite"></div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="change" class="on">Balance change</button>
+    <button role="tab" data-tab="response">Response to the parameters</button>
+    <button role="tab" data-tab="compare">Compare regions</button>
+    <button role="tab" data-tab="checks">Checks &amp; method</button>
+  </nav>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="card-h"><h2>Region</h2></div>
+      <div id="map" class="map"></div>
+      <div id="map-legend" class="map-legend"></div>
+      <div class="muted small" id="map-note"></div>
+      <ul id="region-list" class="plist" role="listbox" aria-label="Regions"></ul>
+    </aside>
+
+    <main>
+      <div class="card casebar">
+        <div class="case-pick">
+          <span class="lbl ref-k"><span class="ring dash"></span>Reference</span>
+          <label class="ctl inline small">streefpeil_fractie <select id="ref-f"></select></label>
+          <label class="ctl inline small">capillary factor <select id="ref-c"></select></label>
+        </div>
+        <button class="btn small" id="swap" title="Swap reference and case">⇄</button>
+        <div class="case-pick">
+          <span class="lbl case-k"><span class="ring"></span>Case</span>
+          <label class="ctl inline small">streefpeil_fractie <select id="cas-f"></select></label>
+          <label class="ctl inline small">capillary factor <select id="cas-c"></select></label>
+        </div>
+        <label class="ctl inline small metric-ctl">Colour by <select id="metric"></select></label>
+      </div>
+
+      <!-- ============ BALANCE CHANGE ============ -->
+      <section id="tab-change" class="tab on">
+        <div class="title-row">
+          <h2 id="region-title"></h2>
+          <div class="muted" id="region-sub"></div>
+        </div>
+        <div id="warn" class="warn-note" hidden></div>
+        <div class="kpis" id="kpis"></div>
+        <p class="story" id="story"></p>
+
+        <div class="grid-2 mx-row">
+          <div class="card">
+            <div class="card-h"><h3>Pick the case</h3><span class="muted small">click: case · shift-click: reference</span></div>
+            <div id="matrix"></div>
+            <div class="muted small" id="matrix-note"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>Where the change comes from, and where it goes · <span class="prd-lbl"></span></h3><span class="muted unit-lbl"></span></div>
+            <div class="legend" id="lg-budget"></div>
+            <div id="budget"></div>
+            <div class="muted small">Per balance, the change from the reference split in two equal halves. <b>Comes from</b>: more inflow, less outflow or
+              storage drawn down. <b>Goes to</b>: more outflow, less inflow or water left in storage. In the region balance the exchange between land and open water
+              cancels out.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h3>Water balance of the case, with the change from the reference · <span class="prd-lbl"></span></h3><span class="muted unit-lbl"></span></div>
+          <div id="concept"></div>
+          <div class="muted small">Arrow width: the flux in the case; dashed outline: the reference. Values: case (change from the reference).
+            Kwel and wegzijging are the region's input series and the same in every case; storage change closes each balance.</div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-h"><h3>Balance table · <span class="prd-lbl"></span></h3>
+              <button class="btn small" id="csv-bal">CSV</button></div>
+            <div id="bal-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>Change per dekade</h3>
+              <div class="seg" id="comp-seg" role="radiogroup" aria-label="Balance">
+                <button data-comp="region" class="on" role="radio" aria-checked="true">Region</button>
+                <button data-comp="land" role="radio" aria-checked="false">Land</button>
+                <button data-comp="ow" role="radio" aria-checked="false">Open water</button>
+              </div></div>
+            <div class="legend" id="lg-dek"></div>
+            <div class="chart" id="ch-dek"></div>
+            <div class="muted small">Above zero: where the change comes from; below zero: where it goes (case − reference, per dekade).</div>
+            <h4 class="sub-h">Storage from 1 January</h4>
+            <div class="legend" id="lg-store"></div>
+            <div class="chart" id="ch-store"></div>
+            <div class="muted small">Cumulative storage change of the land (soil column) and the open water. Zone 2 starts full without a spin-up, so the
+              land loses storage in every case; the difference between the lines is what the case adds or removes.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ RESPONSE ============ -->
+      <section id="tab-response" class="tab">
+        <div class="title-row"><h2 class="sel-title"></h2></div>
+        <div class="card">
+          <div class="card-h"><h3>Response of <select id="resp-term" class="inline-sel"></select> · <span class="prd-lbl"></span></h3><span class="muted unit-lbl"></span></div>
+          <div class="legend" id="lg-resp"></div>
+          <div class="chart" id="ch-resp"></div>
+          <div class="muted small">Lines: the grid cases, streefpeil_fractie equal for all '+ peil' management types. Right: the region's own values
+            (0.6 / 0.8 / 0.8). Rings: the reference (dashed) and the case.</div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>How the balance shifts with streefpeil_fractie (capillary factor of the case) · <span class="prd-lbl"></span></h3>
+            <div class="seg" id="comp-seg2" role="radiogroup" aria-label="Balance">
+              <button data-comp="region" class="on" role="radio" aria-checked="true">Region</button>
+              <button data-comp="land" role="radio" aria-checked="false">Land</button>
+              <button data-comp="ow" role="radio" aria-checked="false">Open water</button>
+            </div></div>
+          <div class="legend" id="lg-shift"></div>
+          <div class="grid-2 wide-left tight">
+            <div class="chart" id="ch-shift-f"></div>
+            <div class="chart" id="ch-shift-c"></div>
+          </div>
+          <div class="muted small">Change from the reference. Above zero: where the extra water comes from; below zero: where it goes. Left: per streefpeil_fractie
+            at the case's capillary factor; right: per capillary factor at the case's streefpeil_fractie.</div>
+        </div>
+      </section>
+
+      <!-- ============ COMPARE ============ -->
+      <section id="tab-compare" class="tab">
+        <div class="card">
+          <div class="card-h"><h3>Change of <select id="cmp-term" class="inline-sel"></select> per region · <span class="prd-lbl"></span></h3><span class="muted unit-lbl"></span></div>
+          <div class="chart" id="ch-compare"></div>
+          <div class="muted small">Case − reference. Click a region to select it.</div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>All regions: change from the reference · <span class="prd-lbl"></span> · <span class="unit-lbl"></span></h3>
+            <button class="btn small" id="csv-cmp">CSV</button></div>
+          <div class="scroll-x" id="cmp-table"></div>
+        </div>
+      </section>
+
+      <!-- ============ CHECKS ============ -->
+      <section id="tab-checks" class="tab">
+        <div class="card">
+          <div class="card-h"><h3>How the balances are made</h3></div>
+          <div id="method" class="method small"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Checks</h3></div>
+          <div class="scroll-x" id="checks-table"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
