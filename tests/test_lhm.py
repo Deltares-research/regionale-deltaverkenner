@@ -1,4 +1,4 @@
-"""LHM 4.3.3 demand reference (src/4-analyze/lhm.py)."""
+"""LHM 4.3.3 demand reference (src/analyze/lhm.py)."""
 
 import sys
 import unittest
@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "4-analyze"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "analyze"))
 import lhm  # noqa: E402
 
 YEARLY = lhm.LHM_DIR / "VraagTekort_jaar2018_m3jaar.csv"

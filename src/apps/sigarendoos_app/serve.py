@@ -1,8 +1,8 @@
-"""Export the sensitivity workbooks to JSON (if needed) and serve the sensitivity water balance app.
+"""Export the sigarendoos workbooks to JSON (if needed) and serve the sigarendoos water demand app.
 
-    python src/5-visualize/gevoeligheid_balans_app/serve.py            # export if missing, serve, open browser
-    python src/5-visualize/gevoeligheid_balans_app/serve.py --export   # always re-export first
-    python src/5-visualize/gevoeligheid_balans_app/serve.py --port 8765 --no-browser
+    python src/apps/sigarendoos_app/serve.py            # export if missing, serve, open browser
+    python src/apps/sigarendoos_app/serve.py --export   # always re-export first
+    python src/apps/sigarendoos_app/serve.py --port 8765 --no-browser
 """
 
 import argparse
@@ -13,10 +13,10 @@ import webbrowser
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "src" / "4-analyze"))
-import gevoeligheid_balans as gb  # noqa: E402
+sys.path.insert(0, str(REPO / "src" / "analyze"))
+import sigarendoos  # noqa: E402
 
-APP = "src/5-visualize/gevoeligheid_balans_app/"
+APP = "src/apps/sigarendoos_app/"
 
 
 class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
@@ -29,28 +29,28 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=8768)
+    ap.add_argument("--port", type=int, default=8767)
     ap.add_argument("--export", action="store_true", help="re-export the workbooks to JSON before serving")
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
 
-    if a.export or not (gb.DEFAULT_OUT_DIR / gb.OUT_NAME).exists():
-        rc = gb.main([])
+    if a.export or not (sigarendoos.DEFAULT_OUT_DIR / sigarendoos.OUT_NAME).exists():
+        rc = sigarendoos.main([])
         if rc == 2:
-            sys.exit("No sensitivity workbooks found in the dated folders of data/4-output.")
+            sys.exit("No sigarendoos workbooks found in data/4-output (or its dated folders).")
         if rc:
-            print("WARNING: checks failed - see above; the Checks tab shows details.")
+            print("WARNING: workbook checks failed - see above; the Checks tab shows details.")
 
     handler = functools.partial(NoCacheHandler, directory=str(REPO))
     srv = None
-    for port in [a.port, *range(8070, 8080), 0]:  # fall back if the port is taken or reserved
+    for port in [a.port, *range(8060, 8070), 0]:  # fall back if the port is taken or reserved
         try:
             srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
             break
         except OSError:
             continue
     url = f"http://127.0.0.1:{srv.server_address[1]}/{APP}"
-    print(f"\nServing the sensitivity water balance app at {url}  (Ctrl+C to stop)")
+    print(f"\nServing sigarendoos water demand app at {url}  (Ctrl+C to stop)")
     if not a.no_browser:
         webbrowser.open(url)
     try:

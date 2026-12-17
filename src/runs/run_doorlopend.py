@@ -8,7 +8,7 @@ Spin-up: 1970-1979 worden eerst eenmaal doorgerekend vanaf de beginvoorraden uit
 is de begintoestand van 1970 in de eigenlijke run. (Chloride begint elk jaar zoals in blad Algemeen; alle concentraties zijn 0.)"""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'model'))
-from pad import *   # paden (ROOT, INVOER, LHM, WERK, RESULTATEN); werkmap = ../werk
+from pad import *   # paden (ROOT, INVOER, LHM, WERK, RESULTATEN); werkmap = WERK (data/2-interim)
 import sys, os
 import numpy as np, pandas as pd
 from multiprocessing import Pool

@@ -1,6 +1,6 @@
 'use strict';
 /* Water balance inspector - static app, no dependencies.
-   Data: JSON written by src/4-analyze/waterbalance.py (one file per model output + index.json). */
+   Data: JSON written by src/analyze/waterbalance.py (one file per model output + index.json). */
 
 const DATA_DIR = new URLSearchParams(location.search).get('data') || '../../../data/5-visualization/waterbalance/';
 const ND = 36;
@@ -75,7 +75,7 @@ async function init() {
     S.index = await getJSON('index.json');
   } catch (e) {
     document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
-      <code>${DATA_DIR}index.json</code>. Run <code>python src/5-visualize/waterbalance_app/serve.py</code>
+      <code>${DATA_DIR}index.json</code>. Run <code>python src/apps/waterbalance_app/serve.py</code>
       from the repository root (it exports the model output and serves this page).</p></div>`;
     return;
   }

@@ -3,7 +3,7 @@
 streefpeil_fractie (alle peilvormen gelijk) op het peilbeheer in het zomerhalfjaar (LHM vraag_peilbeheer, dekade 10-27; model = extern - beregening uit oppervlaktewater)."""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'model'))
-from pad import *   # paden (ROOT, INVOER, LHM, WERK, RESULTATEN); werkmap = ../werk
+from pad import *   # paden (ROOT, INVOER, LHM, WERK, RESULTATEN); werkmap = WERK (data/2-interim)
 import sys, re, calendar, os
 import numpy as np, pandas as pd
 from multiprocessing import Pool

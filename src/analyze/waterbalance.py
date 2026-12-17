@@ -36,7 +36,7 @@ reference (``lhm.py``, key ``lhm``, m3 per dekade); sub-areas such as Kampereila
 
 Run as a script to export JSON for the web app:
 
-    python src/4-analyze/waterbalance.py [xlsx ...] [--out data/5-visualization/waterbalance]
+    python src/analyze/waterbalance.py [xlsx ...] [--out data/5-visualization/waterbalance]
 """
 
 from __future__ import annotations

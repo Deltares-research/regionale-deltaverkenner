@@ -30,8 +30,9 @@ import regiomodel
 from regiomodel import draai_regio, dagen_per_dekade
 
 # ----------------------------------------------------------------------------- instellingen
-EXCEL_PAD = "scenario_invoer_template.xlsx"                 # invoerwerkmap (blad Bodem, Beheer, Algemeen, ...)
-LANDGEBRUIK_PAD = "LandgebruiksOppervlaktes_peil.xlsx"      # blad Landgebruik (baseline, alle regio's)
+_DATA = Path(__file__).resolve().parents[2] / "data"
+EXCEL_PAD = str(_DATA / "3-input" / "scenario_invoer_template.xlsx")              # invoerwerkmap (blad Bodem, Beheer, Algemeen, ...)
+LANDGEBRUIK_PAD = str(_DATA / "3-input" / "LandgebruiksOppervlaktes_peil.xlsx")   # blad Landgebruik (baseline, alle regio's)
 LANDGEBRUIK_BLAD = "Landgebruik"
 LANDGEBRUIK_SCENARIO = "baseline"
 REGIO = "Deelregio17"
@@ -42,7 +43,7 @@ SCHRIKKELJAAR = False
 FRACTIES = [0.2, 0.4, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0]
 CAP_FACTOREN = [1.0, 1.2, 1.5]
 ZOMER_START_DEKADE, ZOMER_EIND_DEKADE = 10, 27             # apr t/m sep (dekade 1 = 1e dekade januari)
-UITVOER_PAD = f"gevoeligheid_peil_capillair_{REGIO}.xlsx"
+UITVOER_PAD = str(_DATA / "4-output" / "runs" / f"gevoeligheid_peil_capillair_{REGIO}.xlsx")
 # -----------------------------------------------------------------------------
 
 FONT = "Arial"
@@ -509,6 +510,7 @@ def main():
         zet(wl, i, 1, t, vet=vet, wrap=True)
     wl.column_dimensions["A"].width = 150
 
+    Path(UITVOER_PAD).parent.mkdir(parents=True, exist_ok=True)
     wb.save(UITVOER_PAD)
     return UITVOER_PAD, data, controles
 

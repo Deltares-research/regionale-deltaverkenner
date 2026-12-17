@@ -1,5 +1,7 @@
 # Regionale waterbalans Nederland – code (opgeschoond, 3 december 2026)
 
+> Dit document beschrijft de mapindeling van de oorspronkelijke oplevering. De huidige plek van de bestanden staat in [README.md](README.md).
+
 Twee-reservoirs bodemwatermodel (profielen per landgebruik × bodemtype × beheervorm, zes beheervormen),
 opgeteld per regio, met open-water-bakjes. Eenheden: mm per dekade, m³ = mm × m² / 1000.
 

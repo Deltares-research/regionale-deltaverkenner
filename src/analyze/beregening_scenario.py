@@ -25,7 +25,7 @@ Rules per dekade (reconstructed from uitvoer_volledig_*, they reproduce it to ro
 Not modelled here: flushing (doorspoeling, zero in the current output) and the niet peilbeheerd bucket
 (no area in the current output); the script stops if either is present.
 
-    python src/4-analyze/beregening_scenario.py [xlsx ...] [--out DIR]
+    python src/analyze/beregening_scenario.py [xlsx ...] [--out DIR]
 """
 
 from __future__ import annotations

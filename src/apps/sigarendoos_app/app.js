@@ -1,6 +1,6 @@
 'use strict';
 /* Sigarendoos water demand - static app, no dependencies.
-   Data: data/5-visualization/sigarendoos/sigarendoos.json, written by src/4-analyze/sigarendoos.py from the
+   Data: data/5-visualization/sigarendoos/sigarendoos.json, written by src/analyze/sigarendoos.py from the
    sigarendoos workbooks (data/4-output/YYYYMMDD/sigarendoos<YEAR>.xlsx), with the regional model and LHM 4.3.3
    demand (2018) and the map of the deelregio's taken from the export of the regional app. */
 
@@ -67,7 +67,7 @@ async function init() {
     S.data = await getData();
   } catch (e) {
     document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
-      <code>${esc(DATA_URL)}</code> (${esc(e.message)}). Run <code>python src/5-visualize/sigarendoos_app/serve.py</code>
+      <code>${esc(DATA_URL)}</code> (${esc(e.message)}). Run <code>python src/apps/sigarendoos_app/serve.py</code>
       from the repository root (it exports the workbooks and serves this page).</p></div>`;
     return;
   }

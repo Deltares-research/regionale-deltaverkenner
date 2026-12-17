@@ -3,25 +3,19 @@
 Volledige run: basecase Deelregio17, met de huidige beste schatting van de instellingen.
 
 Spyder: werk de cellen (#%%) van boven naar beneden af (of draai het hele script).
-Zet dit script in dezelfde map als regiomodel.py, bodemprofielen.py, openwater.py, uitvoer_excel.py en
-uitvoer_volledig.py, samen met de twee Excel-invoerbestanden (namen in cel 1).
+De invoer komt uit data/3-input, de uitvoer gaat naar data/4-output/runs (zie src/model/pad.py).
 
 Alle keuzes staan in cel 1. Ze worden bij elke run bewaard in een tekstbestand naast de uitvoer.
 """
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'model'))
-from pad import *   # paden (ROOT, INVOER, LHM, WERK, RESULTATEN); werkmap = ../werk
+from pad import *   # paden (ROOT, INVOER, LHM, WERK, RESULTATEN); werkmap = WERK (data/2-interim)
 #%% Cel 1 - Keuzes (hier staan ALLE instellingen van de run)
 import os, datetime
 import pandas as pd
 
-try:
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
-except NameError:
-    pass
-
-EXCEL = "scenario_invoer_template.xlsx"                  # invoerwerkmap (Bodem, Gewas, Beheer, Algemeen, tijdreeksen, ...)
-LANDGEBRUIK_PAD = "LandgebruiksOppervlaktes_peil.xlsx"   # bladen Landgebruik_basecase / Landgebruik_scenario
+EXCEL = str(INVOER / "scenario_invoer_template.xlsx")                  # invoerwerkmap (Bodem, Gewas, Beheer, Algemeen, tijdreeksen, ...)
+LANDGEBRUIK_PAD = str(INVOER / "LandgebruiksOppervlaktes_peil.xlsx")   # bladen Landgebruik_basecase / Landgebruik_scenario
 LANDGEBRUIK_SCENARIO = "baseline"                        # basecase
 REGIO = "Deelregio17"                                    # moet in Landgebruik_UI (cel A1) gekozen zijn
 
@@ -46,9 +40,9 @@ SCHRIKKELJAAR = False
 #   cap_koppeling_zone2 = 0 (vaste max. capillaire opstijging per bodemtype), ow_fallback_andere_klasse = 0,
 #   s0_2_fractie, ow_verdampingsfactor, ow_diepte_niet_peil_mm, ow_s0_niet_peil_fractie, streefpeil_fractie (blad Beheer)
 
-UITVOER_EXCEL = f"uitvoer_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx"
-UITVOER_VOLLEDIG = f"uitvoer_volledig_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx"
-KEUZES_TXT = f"keuzes_{LANDGEBRUIK_SCENARIO}_{REGIO}.txt"
+UITVOER_EXCEL = str(RESULTATEN / f"uitvoer_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx")
+UITVOER_VOLLEDIG = str(RESULTATEN / f"uitvoer_volledig_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx")
+KEUZES_TXT = str(RESULTATEN / f"keuzes_{LANDGEBRUIK_SCENARIO}_{REGIO}.txt")
 
 #%% Cel 2 - Doorrekenen
 from regiomodel import draai_regio

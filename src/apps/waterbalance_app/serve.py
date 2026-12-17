@@ -1,8 +1,8 @@
 """Export the water balance output to JSON (if needed) and serve the inspector app.
 
-    python src/5-visualize/waterbalance_app/serve.py            # export if missing, serve, open browser
-    python src/5-visualize/waterbalance_app/serve.py --export   # always re-export first
-    python src/5-visualize/waterbalance_app/serve.py --port 8765 --no-browser
+    python src/apps/waterbalance_app/serve.py            # export if missing, serve, open browser
+    python src/apps/waterbalance_app/serve.py --export   # always re-export first
+    python src/apps/waterbalance_app/serve.py --port 8765 --no-browser
 """
 
 import argparse
@@ -13,10 +13,10 @@ import webbrowser
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "src" / "4-analyze"))
+sys.path.insert(0, str(REPO / "src" / "analyze"))
 import waterbalance  # noqa: E402
 
-APP = "src/5-visualize/waterbalance_app/"
+APP = "src/apps/waterbalance_app/"
 
 
 class NoCacheHandler(http.server.SimpleHTTPRequestHandler):

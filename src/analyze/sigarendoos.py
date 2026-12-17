@@ -22,7 +22,7 @@ for the same deelregio's, the demand of the regional model (summary output, via 
 
 Run as a script to export JSON for the app (``data/5-visualization/sigarendoos/sigarendoos.json``):
 
-    python src/4-analyze/sigarendoos.py [xlsx ...] [--out DIR]
+    python src/analyze/sigarendoos.py [xlsx ...] [--out DIR]
 """
 
 from __future__ import annotations

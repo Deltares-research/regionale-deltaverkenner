@@ -8,7 +8,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "src" / "5-visualize" / "gevoeligheid_app"))
+sys.path.insert(0, str(REPO / "src" / "apps" / "gevoeligheid_app"))
 import build_standalone as viewer  # noqa: E402
 
 

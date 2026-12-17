@@ -4,9 +4,9 @@ Produces one HTML file with the CSS, JavaScript and all exported datasets inline
 start-up batch file. It needs no Python, no web server and no internet on the target machine:
 copy the output folder and double-click the batch file (or the HTML file).
 
-    python src/5-visualize/waterbalance_app/build_standalone.py            # export if needed, build
-    python src/5-visualize/waterbalance_app/build_standalone.py --export   # always re-export first
-    python src/5-visualize/waterbalance_app/build_standalone.py --out some/folder
+    python src/apps/waterbalance_app/build_standalone.py            # export if needed, build
+    python src/apps/waterbalance_app/build_standalone.py --export   # always re-export first
+    python src/apps/waterbalance_app/build_standalone.py --out some/folder
 """
 
 import argparse
@@ -16,7 +16,7 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 REPO = APP_DIR.parents[2]
-sys.path.insert(0, str(REPO / "src" / "4-analyze"))
+sys.path.insert(0, str(REPO / "src" / "analyze"))
 import waterbalance  # noqa: E402
 
 HTML_NAME = "waterbalance_inspector.html"
@@ -31,7 +31,7 @@ Double-click start_waterbalance_inspector.bat (or open {html} directly) to view 
 water balance per profile in your web browser. No installation, server or internet needed.
 
 Contents: {datasets}
-Built from the model output with src/5-visualize/waterbalance_app/build_standalone.py.
+Built from the model output with src/apps/waterbalance_app/build_standalone.py.
 Use a current browser (Edge, Chrome or Firefox).
 """
 

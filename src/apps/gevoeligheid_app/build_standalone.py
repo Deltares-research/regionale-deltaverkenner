@@ -1,7 +1,7 @@
 """Build the offline Deelregio17 sensitivity viewer from the delivered workbook.
 
-    python src/5-visualize/gevoeligheid_app/build_standalone.py
-    python src/5-visualize/gevoeligheid_app/build_standalone.py --input PATH --out PATH
+    python src/apps/gevoeligheid_app/build_standalone.py
+    python src/apps/gevoeligheid_app/build_standalone.py --input PATH --out PATH
 """
 
 import argparse

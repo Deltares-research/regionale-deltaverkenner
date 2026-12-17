@@ -5,9 +5,9 @@ zodat je niets in de code hoeft aan te passen.
   REGIO_MODEL_DIR   map met bodemprofielen.py, regiomodel.py, uitvoer_excel.py
                     (standaard: de map model/ naast hulpscripts/)
   REGIO_EXCEL       invoerwerkmap met Bodem, Gewas, Beheer, Algemeen, Kc_vector en de tijdreeksen
-                    (standaard: <model-map>/scenario_invoer_template.xlsx)
+                    (standaard: data/3-input/scenario_invoer_template.xlsx)
   REGIO_LANDGEBRUIK werkmap met het blad Landgebruik (de baseline van alle regio's, zes beheervormen)
-                    (standaard: <model-map>/LandgebruiksOppervlaktes_peil.xlsx)
+                    (standaard: data/3-input/LandgebruiksOppervlaktes_peil.xlsx)
   REGIO_CASES_DIR   map waar cases als JSON worden bewaard (standaard: dash_app/cases)
 """
 import os
@@ -16,8 +16,9 @@ from pathlib import Path
 
 HIER = Path(__file__).resolve().parent
 MODEL_DIR = Path(os.environ.get("REGIO_MODEL_DIR", HIER.parent.parent / "model"))
-EXCEL_PAD = Path(os.environ.get("REGIO_EXCEL", MODEL_DIR / "scenario_invoer_template.xlsx"))
-LANDGEBRUIK_PAD = Path(os.environ.get("REGIO_LANDGEBRUIK", MODEL_DIR / "LandgebruiksOppervlaktes_peil.xlsx"))
+INVOER_DIR = HIER.parents[2] / "data" / "3-input"
+EXCEL_PAD = Path(os.environ.get("REGIO_EXCEL", INVOER_DIR / "scenario_invoer_template.xlsx"))
+LANDGEBRUIK_PAD = Path(os.environ.get("REGIO_LANDGEBRUIK", INVOER_DIR / "LandgebruiksOppervlaktes_peil.xlsx"))
 CASES_DIR = Path(os.environ.get("REGIO_CASES_DIR", HIER / "cases"))
 
 if str(MODEL_DIR) not in sys.path:

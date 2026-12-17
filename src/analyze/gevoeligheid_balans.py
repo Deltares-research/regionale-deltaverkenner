@@ -30,7 +30,7 @@ withdrawal). With the intake, dS open water is the storage change of that bucket
 
 Run as a script to export JSON for the app (``data/5-visualization/gevoeligheid_balans/gevoeligheid_balans.json``):
 
-    python src/4-analyze/gevoeligheid_balans.py [FOLDER] [--out DIR]
+    python src/analyze/gevoeligheid_balans.py [FOLDER] [--out DIR]
 """
 
 from __future__ import annotations

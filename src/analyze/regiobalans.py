@@ -29,7 +29,7 @@ over the computed area like the other series, so the volumes compare); the regio
 
 Run as a script to export JSON for the app (``data/5-visualization/regiobalans/regiobalans.json``):
 
-    python src/4-analyze/regiobalans.py [xlsx ...] [--out DIR] [--regions SHP]
+    python src/analyze/regiobalans.py [xlsx ...] [--out DIR] [--regions SHP]
 """
 
 from __future__ import annotations

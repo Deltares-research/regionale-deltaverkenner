@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "src" / "4-analyze"))
+sys.path.insert(0, str(REPO / "src" / "analyze"))
 
 import sigarendoos as sd  # noqa: E402
 

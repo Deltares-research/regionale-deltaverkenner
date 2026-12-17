@@ -1,12 +1,10 @@
 Credits
 =======
 
-Project Lead
-----------------
+Authors
+-------
 
-* Joost Delsman <joost.delsman@deltares.nl>
+* Willem van Deursen: the regional water balance model (Regionale Deltaverkenner)
+* Joost Delsman <joost.delsman@deltares.nl>: project lead, analysis scripts and web apps
 
-Project Contributors
-------------
-
-None.
+Copyright: Stichting Deltares, see LICENSE.

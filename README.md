@@ -1,14 +1,42 @@
 regionale-deltaverkenner
 ==============================
 
-A short description of your project
+The Regionale Deltaverkenner is a simplified regional water balance model for the Netherlands, with web apps to
+analyse its results.
+
+- **Model** (`src/model`, `src/runs`, `src/afregeling`): two-reservoir soil water model per profile (land use x soil x
+  management) and dekade, summed per deelregio, with open water buckets. Developed by Willem van Deursen; documentation
+  (in Dutch) in [docs/waterbalans](docs/waterbalans/README.md).
+- **Analysis** (`src/analyze`, `src/apps`): exporters, checks and interactive web apps for the model output. Developed by
+  Joost Delsman; described below.
+
+Copyright Stichting Deltares, BSD license (see `LICENSE` and `AUTHORS.md`).
+
+Running the model
+-----------------
+
+    pip install -r requirements.txt
+    python tests/test_referentie.py              # seconds; reproduces the reference figures of Deelregio17
+    python tests/test_afregeling.py              # all regions with calibration
+    python src/model/scenario_regio.py           # one region (Deelregio17, with calibration): plots and Excel output
+
+The input workbooks are in `data/3-input`. New output goes to `data/4-output/runs`; the apps only read the dated folders
+`data/4-output/YYYYMMDD`, so move output to such a folder to view it. The calibration scripts also need the LHM demand
+files in `data/1-external/LHM_resultaten`, which are not in git.
+
+Known issue in v1.0: the scripts in `src/runs` and `src/afregeling`, the sensitivity script
+`src/model/gevoeligheid_peil_capillair.py` and the Dash app stop with "Worksheet named 'Regio_afregeling' not found". The
+input workbook switches the calibration on (`afregeling_gebruiken` = 1) but does not hold that sheet, and these scripts
+do not pass `afregeling` / `afregeling_pad` to `draai_regio`.
+
+All tests: `python -m unittest discover -s tests` (tests without their data are skipped).
 
 Sensitivity analysis: Deelregio 17
 -----------------------------------
 
 Build the offline viewer for the 10 December 2026 peil × capillary-rise sensitivity workbook:
 
-    python src/5-visualize/gevoeligheid_app/build_standalone.py
+    python src/apps/gevoeligheid_app/build_standalone.py
 
 This requires `openpyxl` and writes `dist/gevoeligheid_deelregio17/gevoeligheid.html`. Open the
 HTML file directly in a modern browser, or distribute it on its own. Supply `--input PATH` and
@@ -32,13 +60,13 @@ Interactive web app to inspect the regional water balance model output per profi
 (soil type × land use × management) per dekade, for every region in the newest delivery of full output.
 
 Model output is delivered in dated folders, `data/4-output/YYYYMMDD/`. The scripts read the newest folder
-that contains the kind of file they need (`src/4-analyze/model_output.py`): the inspector the newest folder
+that contains the kind of file they need (`src/analyze/model_output.py`): the inspector the newest folder
 with full output (`uitvoer_volledig_*`), the regional app the newest folder with summary output.
 
-    python src/5-visualize/waterbalance_app/serve.py --export
+    python src/apps/waterbalance_app/serve.py --export
 
 This exports the Excel output to JSON (`data/5-visualization/waterbalance/`) with
-`src/4-analyze/waterbalance.py`, runs the closure and consistency checks, and opens the app in the browser.
+`src/analyze/waterbalance.py`, runs the closure and consistency checks, and opens the app in the browser.
 
 - **Inspect profile**: a conceptual two-zone soil diagram with arrow widths proportional to the fluxes
   (animate through the dekaden or show the whole year), the balance table per zone, storage, flux,
@@ -62,7 +90,7 @@ Closure tests: `python -m unittest discover tests`.
 
 **Distributing the app (offline, no Python or server needed):**
 
-    python src/5-visualize/waterbalance_app/build_standalone.py --export
+    python src/apps/waterbalance_app/build_standalone.py --export
 
 This writes `dist/waterbalance_inspector/`, which contains:
 - `waterbalance_inspector.html`: the whole app, with the CSS, JavaScript and all datasets built in
@@ -80,9 +108,9 @@ Regional water balance
 Interactive web app for the *summary* model output of all deelregio's
 (`data/4-output/YYYYMMDD/uitvoer_<scenario>_<Deelregio>.xlsx`: sheets `Regio_per_dekade` and `Profielen`).
 
-    python src/5-visualize/regiobalans_app/serve.py --export
+    python src/apps/regiobalans_app/serve.py --export
 
-This exports the Excel output with `src/4-analyze/regiobalans.py` to
+This exports the Excel output with `src/analyze/regiobalans.py` to
 `data/5-visualization/regiobalans/regiobalans.json`, runs the consistency checks and opens the app.
 The map of the deelregio's is `ZW_deelregios.shp` from the DPZW project
 (copied to `data/1-external/ZW_deelregios/`; the exporter falls back to `../dpzw/data/1-external/gis/`).
@@ -109,7 +137,7 @@ Units mm (over the computed area), mm/d, m³ or m³/s (m³ divided by the second
 the storage stays in m³); per dekade, cumulative or whole year, as in the inspector.
 URL parameters: `?regio=17&unit=m3s&scenario=baseline` (unit mm, mmd, m3 or m3s), tab as `#region`, `#compare`, `#profiles`, `#checks`.
 
-Offline version: `python src/5-visualize/regiobalans_app/build_standalone.py --export` writes `dist/regiobalans/`
+Offline version: `python src/apps/regiobalans_app/build_standalone.py --export` writes `dist/regiobalans/`
 (`regiobalans.html` with all data built in, plus `start_regiobalans.bat`).
 
 Sigarendoos water demand
@@ -118,9 +146,9 @@ Sigarendoos water demand
 Interactive web app for the *sigarendoos* (back-of-the-envelope) estimate of the water demand per deelregio,
 for the meteorological years 1976 and 2018 (`data/4-output/YYYYMMDD/sigarendoos<YEAR>.xlsx`).
 
-    python src/5-visualize/sigarendoos_app/serve.py --export
+    python src/apps/sigarendoos_app/serve.py --export
 
-This exports the workbooks with `src/4-analyze/sigarendoos.py` to `data/5-visualization/sigarendoos/sigarendoos.json`
+This exports the workbooks with `src/analyze/sigarendoos.py` to `data/5-visualization/sigarendoos/sigarendoos.json`
 and opens the app. The workbook is a bucket without storage: per dekade, deficit = max(0, Kc × Epot + |wegzijging| − P − kwel)
 with Kc = 1 (or 1.2), and demand = deficit × area for open water under level management (*peil*), land sprinkled from
 groundwater and land sprinkled from surface water. The exporter re-computes every formula and checks the demand areas
@@ -146,13 +174,13 @@ Findings in the delivery of 2026-12-08: the open water area of the peil demand d
 Deelregio 2–10 (e.g. Deelregio 2 uses 0 instead of 68.5 km², 3–9 all use 36.3 km², the value of Deelregio 21);
 Kampereiland has no meteo in 1976; the dekade lengths of 1976 ignore the leap day.
 
-Offline version: `python src/5-visualize/sigarendoos_app/build_standalone.py --export` writes `dist/sigarendoos/`.
+Offline version: `python src/apps/sigarendoos_app/build_standalone.py --export` writes `dist/sigarendoos/`.
 
 LHM reference
 -------------
 
 Both apps compare the model's demand on surface water with the water demand (*vraag*) of the LHM 4.3.3
-validation run for 2018, per deelregio (`src/4-analyze/lhm.py`). Source:
+validation run for 2018, per deelregio (`src/analyze/lhm.py`). Source:
 `data/1-external/LHM_resultaten/Watertekort_uitgesplitst/VraagTekort_dec2018_reg<N>_m3s.csv` (project SharePoint,
 Validatie_LHM433/Uitvoer), m³/s per dekade, converted to m³ with the calendar dekaden. LHM's supply (*levering*)
 and shortage (*tekort*) are not used. There is no link between LHM and the model; LHM is only a reference.
@@ -179,21 +207,24 @@ Project Organization
     ├── data                
     │   ├── 1-external      <- Data external to the project.
     │   ├── 2-interim       <- Intermediate data that has been altered.
-    │   ├── 3-input         <- The processed data sets, ready for modeling.
+    │   ├── 3-input         <- Model input; the workbooks (*.xlsx) are tracked by git.
     │   ├── 4-output        <- Data dump from the model.
     │   └── 5-visualization <- Post-processed data, ready for visualisation.
-    ├── docs                <- Documentation, e.g., doxygen or scientific papers (not tracked by git)
+    ├── docs                <- Documentation; waterbalans/ describes the model (in Dutch)
     ├── gis                 <- GIS files, projects (not tracked by GIT)
     ├── notebooks           <- Jupyter notebooks
     ├── reports             <- For a manuscript source, e.g., LaTeX, Markdown, etc., or any project reports
     │   └── figures         <- Figures for the manuscript or reports
-    └── src                 <- Source code for this project
-        ├── 0-setup         <- Install necessary software, dependencies, pull other git projects, etc.
-        ├── 1-prepare       <- Scripts and programs to process data, from 1-external to 2-interim.
-        ├── 2-build         <- Scripts to create model specific inputm from 2-interim to 3-input. 
-        ├── 3-model         <- Scripts to run model and convert or compress model results, from 3-input to 4-output.
-        ├── 4-analyze       <- Scripts to post-process model results, from 4-output to 5-visualization.
-        └── 5-visualize     <- Scripts for visualisation of your results, from 5-visualization to ./report/figures.
+    ├── src                 <- Source code for this project
+    │   ├── model           <- The water balance model; pad.py holds all paths.
+    │   ├── runs            <- Multi-year runs 1970-2022 and the base case, from 3-input to 4-output.
+    │   ├── afregeling      <- Calibration per deelregio on the LHM demand of 2018.
+    │   ├── hulpscripts     <- Helper tools: Staring (parked), Excel interface, Dash app (on hold).
+    │   ├── archief         <- Old or one-off model scripts, kept for reference.
+    │   ├── analyze         <- Scripts to post-process model results, from 4-output to 5-visualization.
+    │   └── apps            <- Web apps for the results, from 5-visualization.
+    └── tests               <- Tests of the model and of the analysis
+
 Sensitivity analysis: how the water balance shifts
 --------------------------------------------------
 
@@ -203,9 +234,9 @@ plus the summary `overzicht_gevoeligheid_peil_capillair_alle_regios.xlsx`). Each
 (streefpeil_fractie 0.2–1.0 for all '+ peil' types × factor 1.0 / 1.2 / 1.5 on max_capillaire_opstijging) and the
 region's own streefpeil values (0.6 / 0.8 / 0.8) × the same factors.
 
-    python src/5-visualize/gevoeligheid_balans_app/serve.py --export
+    python src/apps/gevoeligheid_balans_app/serve.py --export
 
-This exports the workbooks with `src/4-analyze/gevoeligheid_balans.py` to
+This exports the workbooks with `src/analyze/gevoeligheid_balans.py` to
 `data/5-visualization/gevoeligheid_balans/gevoeligheid_balans.json` and opens the app. The workbooks give the land and
 open water fluxes per case and dekade but no kwel, wegzijging or storage of the land; the exporter adds the region's
 kwel and wegzijging series and closes three balances per case and dekade (land, open water, region; storage change
@@ -229,5 +260,5 @@ URL: `?regio=17`, tab as `#change`, `#response`, `#compare`, `#checks`. Tests: `
 Zone 2 starts full without a spin-up, so the land loses storage in every case (up to ~185 mm in Deelregio1); this
 affects absolute numbers more than the differences between cases.
 
-Offline version: `python src/5-visualize/gevoeligheid_balans_app/build_standalone.py --export` writes
+Offline version: `python src/apps/gevoeligheid_balans_app/build_standalone.py --export` writes
 `dist/gevoeligheid_balans/` (`gevoeligheid_balans.html` with all data built in, plus `start_gevoeligheid_balans.bat`).

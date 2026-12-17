@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## Opname in git (17 december 2026)
+
+- Model opgenomen in de repository `regionale-deltaverkenner`; indeling en paden aangepast (zie `README.md`), rekenregels ongewijzigd.
+- `run_basecase_deelregio17.py`, `gevoeligheid_peil_capillair.py` en de Dash-app zoeken hun invoer nu in `data/3-input`; ze verwachtten de werkmappen naast de scripts.
+- De twee tests zijn ook met `python -m unittest` te draaien; de controles zijn gelijk gebleven.
+
 ## v1 (stand 11 december 2026, na eerste lokale run)
 
 Wijzigingen ten opzichte van de eerste zip (`Regionale_Waterbalans_v1.zip`, 114 bestanden):

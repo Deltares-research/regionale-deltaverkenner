@@ -1,6 +1,6 @@
 'use strict';
 /* Regional water balance - static app, no dependencies.
-   Data: data/5-visualization/regiobalans/regiobalans.json, written by src/4-analyze/regiobalans.py from the
+   Data: data/5-visualization/regiobalans/regiobalans.json, written by src/analyze/regiobalans.py from the
    summary output (uitvoer_<scenario>_<Deelregio>.xlsx) and the map of the deelregios (ZW_deelregios.shp). */
 
 const DATA_URL = new URLSearchParams(location.search).get('data') || '../../../data/5-visualization/regiobalans/regiobalans.json';
@@ -98,7 +98,7 @@ async function init() {
     S.data = await getData();
   } catch (e) {
     document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
-      <code>${esc(DATA_URL)}</code> (${esc(e.message)}). Run <code>python src/5-visualize/regiobalans_app/serve.py</code>
+      <code>${esc(DATA_URL)}</code> (${esc(e.message)}). Run <code>python src/apps/regiobalans_app/serve.py</code>
       from the repository root (it exports the model output and serves this page).</p></div>`;
     return;
   }

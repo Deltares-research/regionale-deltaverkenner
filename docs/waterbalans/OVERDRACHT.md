@@ -1,5 +1,7 @@
 # Overdracht: regionale waterbalans Nederland, versie 1 (11 december 2026)
 
+> Dit document beschrijft de mapindeling van de oorspronkelijke oplevering. De huidige plek van de bestanden staat in [README.md](README.md).
+
 Dit is de eerste oplevering van de vereenvoudigde regionale waterbalans voor Nederland (opdracht Deltares). Deze pagina zegt wat er in de map zit, hoe je het draait en wat nog open staat. De details staan in `README.md`; wijzigingen sinds de eerste zip staan in `CHANGELOG.md`.
 
 ## Wat zit erin

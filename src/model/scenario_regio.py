@@ -3,7 +3,7 @@
 Regionale waterbalans: draai alle parallelle profielen van een regio.
 
 Spyder: werk de cellen (#%%) van boven naar beneden af.
-Staat in model/ naast regiomodel.py enz.; invoer komt uit ../invoer, uitvoer gaat naar ../resultaten.
+Staat in model/ naast regiomodel.py enz.; invoer komt uit data/3-input, uitvoer gaat naar data/4-output/runs.
 """
 #%% Cel 1 - Imports en werkmap
 import os
@@ -22,12 +22,12 @@ from uitvoer_excel import schrijf_uitvoer_excel
 from uitvoer_volledig import schrijf_volledige_uitvoer
 
 #%% Cel 2 - Keuzes (hier pas je scenario's aan)
-EXCEL = "../invoer/scenario_invoer_template.xlsx"      # relatief aan de map model/
+EXCEL = "../../data/3-input/scenario_invoer_template.xlsx"      # relatief aan de map src/model/
 
-LANDGEBRUIK_PAD = "../invoer/LandgebruiksOppervlaktes_peil.xlsx"   # bladen Landgebruik_basecase en Landgebruik_scenario
+LANDGEBRUIK_PAD = "../../data/3-input/LandgebruiksOppervlaktes_peil.xlsx"   # bladen Landgebruik_basecase en Landgebruik_scenario
 LANDGEBRUIK_SCENARIO = "baseline"            # "baseline" (basecase) of "scenario"
 AFREGELING = True                           # True = afregeling per regio gebruiken (blad Regio_afregeling, zie afregeling_v1_LHM2018.xlsx)
-AFREGELING_PAD = "../invoer/afregeling_v1_LHM2018.xlsx"   # bestand met blad Regio_afregeling; None = dezelfde werkmap als EXCEL
+AFREGELING_PAD = "../../data/3-input/afregeling_v1_LHM2018.xlsx"   # bestand met blad Regio_afregeling; None = dezelfde werkmap als EXCEL
 REGIO = "Deelregio17"
 
 SCEN_NEERSLAG = "Deelregio17"                 # kolomnaam in blad Neerslag
@@ -136,12 +136,13 @@ for sc in ("baseline", "scenario"):
 print(pd.DataFrame(vergelijk).assign(verschil=lambda d: d["scenario"] - d["baseline"]).round(2))
 
 #%% Cel 9 - Excel-uitvoer (twee bladen: regio per dekade, en per profiel)
-UITVOER_EXCEL = f"../resultaten/uitvoer_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx"
+os.makedirs("../../data/4-output/runs", exist_ok=True)
+UITVOER_EXCEL = f"../../data/4-output/runs/uitvoer_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx"
 schrijf_uitvoer_excel(uitvoer, UITVOER_EXCEL)
 print("Excel geschreven:", os.path.abspath(UITVOER_EXCEL))
 
 #%% Cel 10 - Volledige uitvoer: alle voorraden (zone 1 en 2) en fluxen per profiel per dekade
 # Lange tabel (profielen x 36 dekaden) in mm en m3, regiototaal, balanscontrole en kolomuitleg.
-UITVOER_VOLLEDIG = f"../resultaten/uitvoer_volledig_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx"
+UITVOER_VOLLEDIG = f"../../data/4-output/runs/uitvoer_volledig_{LANDGEBRUIK_SCENARIO}_{REGIO}.xlsx"
 schrijf_volledige_uitvoer(uitvoer, UITVOER_VOLLEDIG)
 print("Volledige uitvoer geschreven:", os.path.abspath(UITVOER_VOLLEDIG))

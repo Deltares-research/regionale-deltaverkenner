@@ -3,9 +3,9 @@
 Produces one HTML file with the CSS, JavaScript, the data of all deelregios and the map inlined, plus a
 start-up batch file. It needs no Python, no web server and no internet on the target machine.
 
-    python src/5-visualize/regiobalans_app/build_standalone.py            # export if needed, build
-    python src/5-visualize/regiobalans_app/build_standalone.py --export   # always re-export first
-    python src/5-visualize/regiobalans_app/build_standalone.py --out some/folder
+    python src/apps/regiobalans_app/build_standalone.py            # export if needed, build
+    python src/apps/regiobalans_app/build_standalone.py --export   # always re-export first
+    python src/apps/regiobalans_app/build_standalone.py --out some/folder
 """
 
 import argparse
@@ -14,7 +14,7 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 REPO = APP_DIR.parents[2]
-sys.path.insert(0, str(REPO / "src" / "4-analyze"))
+sys.path.insert(0, str(REPO / "src" / "analyze"))
 import regiobalans  # noqa: E402
 
 HTML_NAME = "regiobalans.html"
@@ -28,7 +28,7 @@ README = """Regional water balance (standalone)
 Double-click start_regiobalans.bat (or open {html} directly) to view the water balance of the
 deelregios in your web browser. No installation, server or internet needed.
 
-Built from the model summary output with src/5-visualize/regiobalans_app/build_standalone.py.
+Built from the model summary output with src/apps/regiobalans_app/build_standalone.py.
 Use a current browser (Edge, Chrome or Firefox).
 """
 

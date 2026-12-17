@@ -1,6 +1,6 @@
 'use strict';
 /* Sensitivity analysis peil x capillary rise: how the water balance shifts - static app, no dependencies.
-   Data: data/5-visualization/gevoeligheid_balans/gevoeligheid_balans.json, written by src/4-analyze/gevoeligheid_balans.py
+   Data: data/5-visualization/gevoeligheid_balans/gevoeligheid_balans.json, written by src/analyze/gevoeligheid_balans.py
    from the region workbooks (data/4-output/YYYYMMDD/gevoeligheid_peil_capillair_<Regio>.xlsx or the zip with all of them).
    All volumes in the data are Mm3 per dekade. */
 
@@ -74,7 +74,7 @@ async function init() {
     S.data = await getData();
   } catch (e) {
     document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
-      <code>${esc(DATA_URL)}</code> (${esc(e.message)}). Run <code>python src/5-visualize/gevoeligheid_balans_app/serve.py</code>
+      <code>${esc(DATA_URL)}</code> (${esc(e.message)}). Run <code>python src/apps/gevoeligheid_balans_app/serve.py</code>
       from the repository root (it exports the workbooks and serves this page).</p></div>`;
     return;
   }
