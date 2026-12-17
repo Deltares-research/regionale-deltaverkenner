@@ -97,7 +97,7 @@ bin/
 # exclude data from source control by default
 data/1-external
 data/2-interim
-data/3-input
+data/3-input/*
 data/4-output
 data/5-visualization
 
@@ -118,3 +118,8 @@ gis/
 
 # include dvc files even in ignored directories
 !*.dvc
+
+# model input workbooks are needed to run the model and its tests
+!data/3-input/*.xlsx
+# Excel lock files
+~$*

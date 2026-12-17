@@ -1,0 +1,8 @@
+# Minimaal voor het model en de runs
+numpy
+pandas
+openpyxl
+matplotlib        # alleen voor de plots in model/scenario_regio.py
+# Optioneel
+scipy             # hulpscripts/staring (alleen als de Staring-koppeling weer wordt aangezet)
+dash              # hulpscripts/dash_app (Dash-app staat op hold)

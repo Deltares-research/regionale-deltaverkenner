@@ -1,0 +1,4 @@
+# Excel-bestanden zijn binair: geen tekstvergelijking of regeleinde-omzetting
+*.xlsx binary
+*.xlsm binary
+*.pkl binary
