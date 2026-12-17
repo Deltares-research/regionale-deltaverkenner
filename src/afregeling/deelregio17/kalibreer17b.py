@@ -10,7 +10,7 @@ LB=K.LHM; LP=x.vraag_peilbeheer.to_numpy()*K.dagen*86400/1e6
 Z=slice(9,27)
 def run(par):
     cf,sp=par
-    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,cap_factor=cf,smax2_factor=1.0,streefpeil_fractie_override=sp)
+    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False,cap_factor=cf,smax2_factor=1.0,streefpeil_fractie_override=sp)
     tl,ow=u.tijd_lang,u.openwater
     g=lambda df,c: df.groupby("dekade")[c].sum().reindex(range(1,37),fill_value=0.0).to_numpy()/1e6
     opp=g(tl,'aanvoer_opp_m3'); ext=g(ow,'extern_m3'); pe=ext-opp

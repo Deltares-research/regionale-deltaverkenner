@@ -24,10 +24,9 @@ The input workbooks are in `data/3-input`. New output goes to `data/4-output/run
 `data/4-output/YYYYMMDD`, so move output to such a folder to view it. The calibration scripts also need the LHM demand
 files in `data/1-external/LHM_resultaten`, which are not in git.
 
-Known issue in v1.0: the scripts in `src/runs` and `src/afregeling`, the sensitivity script
-`src/model/gevoeligheid_peil_capillair.py` and the Dash app stop with "Worksheet named 'Regio_afregeling' not found". The
-input workbook switches the calibration on (`afregeling_gebruiken` = 1) but does not hold that sheet, and these scripts
-do not pass `afregeling` / `afregeling_pad` to `draai_regio`.
+Calibration per region follows the switch `afregeling_gebruiken` in the input workbook (on in v1.0), with the values from
+`data/3-input/afregeling_v1_LHM2018.xlsx`; pass `afregeling=True/False` to `draai_regio` to override it. It is always off
+in the calibration scripts and in the sensitivity script, which vary the calibrated parameters themselves.
 
 All tests: `python -m unittest discover -s tests` (tests without their data are skipped).
 

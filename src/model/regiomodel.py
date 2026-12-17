@@ -44,6 +44,7 @@ profiel, niet bij de regio).
 import calendar
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -231,7 +232,20 @@ def _beregeningsparameter(beheer, beheer_naam, basis, kolom):
 
 
 AFREGELING_BLAD = "Regio_afregeling"
+AFREGELING_BESTAND = "afregeling_v1_LHM2018.xlsx"   # naast de invoerwerkmap; gebruikt als het blad daar niet in staat
 AFREGELING_KOLOMMEN = ("cap_factor", "streefpeil_fractie", "smax2_factor", "peil_weerstand_dagen", "bergingscoefficient_zone2")
+
+
+def vind_afregeling(excel_pad: str) -> str:
+    """Bestand met blad Regio_afregeling: de invoerwerkmap zelf, anders AFREGELING_BESTAND in dezelfde map."""
+    with pd.ExcelFile(excel_pad) as werkmap:
+        if AFREGELING_BLAD in werkmap.sheet_names:
+            return str(excel_pad)
+    los = Path(excel_pad).with_name(AFREGELING_BESTAND)
+    if los.exists():
+        return str(los)
+    raise FileNotFoundError(f"Afregeling staat aan, maar {Path(excel_pad).name} heeft geen blad {AFREGELING_BLAD} en {los} bestaat niet. "
+                            "Geef afregeling_pad mee, of zet de afregeling uit (afregeling=False of afregeling_gebruiken = 0).")
 
 
 def lees_afregeling(pad: str, regio: str) -> dict:
@@ -330,7 +344,8 @@ def draai_regio(
                         (één waarde voor alle '+ peil'-beheervormen), smax2_factor, peil_weerstand_dagen en bergingscoefficient_zone2.
                         Lege cellen of 'n.v.t.' laten het standaardgedrag. Een expliciet meegegeven argument (cap_factor != 1,
                         smax2_factor != 1, streefpeil_fractie_override, peil_weerstand_dagen, bergingscoefficient) gaat voor op de tabel.
-      afregeling_pad  : bestand met blad Regio_afregeling; standaard dezelfde werkmap als excel_pad
+      afregeling_pad  : bestand met blad Regio_afregeling; standaard de werkmap excel_pad, of als het blad daar ontbreekt
+                        afregeling_v1_LHM2018.xlsx in dezelfde map (zie vind_afregeling)
 
     Meerjarige meteo (optioneel):
       tijdreeks_pad : Excel-bestand met de vier tijdreeksbladen in meerjarig formaat (kolommen dekade, jaar, datum, regio's);
@@ -377,7 +392,7 @@ def draai_regio(
     afr_aan = (float(alg.get("afregeling_gebruiken", 0) or 0) == 1) if afregeling is None else bool(afregeling)
     afr_toegepast = {"aan": afr_aan}
     if afr_aan:
-        afr = lees_afregeling(str(afregeling_pad if afregeling_pad is not None else excel_pad), regio)
+        afr = lees_afregeling(str(afregeling_pad if afregeling_pad is not None else vind_afregeling(excel_pad)), regio)
         if not afr:
             import warnings
             warnings.warn(f"afregeling staat aan, maar blad {AFREGELING_BLAD} heeft geen rij voor {regio}: standaardwaarden gebruikt.")

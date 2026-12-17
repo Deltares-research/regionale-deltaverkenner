@@ -63,14 +63,14 @@ De scripts gebruiken multiprocessing (Pool); start ze vanuit de terminal (`pytho
 
 ## Bekende beperkingen en open punten
 
-- Scripts die `draai_regio` zonder `afregeling` aanroepen (`src/runs/`, `src/afregeling/`, `gevoeligheid_peil_capillair.py`, Dash) stoppen met "Worksheet named 'Regio_afregeling' not found":
-  in de invoerwerkmap staat `afregeling_gebruiken` op 1, maar het blad `Regio_afregeling` zit er niet in. Nog te kiezen: in deze scripts `afregeling=False` meegeven, of `afregeling=True` met `afregeling_pad`.
+- Wanneer staat de afregeling aan? De schakelaar `afregeling_gebruiken` staat in de invoerwerkmap op 1, dus de runs (`src/runs/`) en de Dash-app rekenen met afregeling.
+  De afregelscripts (`src/afregeling/`) en `gevoeligheid_peil_capillair.py` zetten haar altijd uit, omdat ze dezelfde parameters zelf varieren.
 - Afregeling op een droog jaar (2018); geen validatie op andere jaren. Geen ETa-controle tegen LHM (de afregeling verhoogt de ETa gemiddeld met 16% t.o.v. de basis).
 - De afregeling is effectief (compenseert verschillen in definities, bijvoorbeeld wat LHM onder peilbeheer rekent), geen fysische kalibratie.
 - Client: is 475 dagen de weerstand c of de responstijd tau (= bergingscoefficient x c)? Definitie LHM-peilbeheer? bergingscoefficient per bodemtype?
 - Deelregio13: LHM heeft geen beregening en geen peilbeheer, geen afregeling toegepast. Deelregio19: geen peilgebied. Deelregio11: streefpeil_fractie op de ondergrens 0,05.
 - Placeholders: kwel/wegzijging per bodemtype, open-waterparameters (`ow_verdampingsfactor`, `ow_diepte_niet_peil_mm`), Kampereiland heeft geen meteo.
-- De invoerwerkmap in `data/3-input/` is de versie van 10 december 2026 en bevat het blad `Regio_afregeling` niet; dat staat in `data/3-input/afregeling_v1_LHM2018.xlsx` en wordt via `afregeling_pad` gelezen.
+- De invoerwerkmap in `data/3-input/` is de versie van 10 december 2026 en bevat het blad `Regio_afregeling` niet; dat staat in `data/3-input/afregeling_v1_LHM2018.xlsx` en wordt automatisch gelezen als het naast de invoerwerkmap staat (of via `afregeling_pad`).
   Wil je de afregeling in de invoerwerkmap zelf hebben: kopieer het blad in Excel (niet via een script, om externe koppelingen niet te beschadigen) en voeg in Algemeen `afregeling_gebruiken` toe.
 - Overige keuzes die per run vastliggen: `docs/waterbalans/keuzes-volgende-run.md`.
 

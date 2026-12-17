@@ -95,7 +95,9 @@ def draai_case(case, lg):
     u = draai_regio(EXCEL_PAD, LANDGEBRUIK_SCENARIO, REGIO, SCEN_NEERSLAG, SCEN_POTVERDAMPING, SCEN_KWEL,
                     SCEN_WEGZIJGING, EENHEID_NEERSLAG, EENHEID_POTVERDAMPING, EENHEID_KWEL, EENHEID_WEGZIJGING,
                     SCHRIKKELJAAR, landgebruik_df=lg, cap_factor=case["factor"],
-                    streefpeil_fractie_override=case["fractie"])
+                    streefpeil_fractie_override=case["fractie"],
+                    afregeling=False)   # de cases varieren dezelfde parameters als de afregeling; met afregeling aan zou
+                                        # cap_factor 1,0 (= "niet opgegeven") stil door de afgeregelde factor worden vervangen
     idx = pd.RangeIndex(1, 37, name="dekade")
     tl = u.tijd_lang.groupby("dekade").sum(numeric_only=True).reindex(idx, fill_value=0.0)
     epot = sum(o.results["epot_potentieel"].values * o.area_m2 / 1000.0 for o in u.profielobjecten.values())
@@ -184,7 +186,7 @@ def bouw_werkmap(cases, data, controles, invoer, runinfo):
     for k, v in (("landgebruik_scenario", LANDGEBRUIK_SCENARIO), ("regio", REGIO), ("scen_neerslag", SCEN_NEERSLAG),
                  ("scen_potverdamping", SCEN_POTVERDAMPING), ("scen_kwel", SCEN_KWEL), ("scen_wegzijging", SCEN_WEGZIJGING),
                  ("eenheid_neerslag", EENHEID_NEERSLAG), ("eenheid_potverdamping", EENHEID_POTVERDAMPING),
-                 ("eenheid_kwel", EENHEID_KWEL), ("eenheid_wegzijging", EENHEID_WEGZIJGING), ("schrikkeljaar", SCHRIKKELJAAR),
+                 ("eenheid_kwel", EENHEID_KWEL), ("eenheid_wegzijging", EENHEID_WEGZIJGING), ("schrikkeljaar", SCHRIKKELJAAR), ("afregeling", False),
                  ("landgebruik_df", f"blad {LANDGEBRUIK_BLAD} uit {Path(LANDGEBRUIK_PAD).name}")):
         zet(wp, r, 1, k); zet(wp, r, 2, str(v)); r += 1
     r += 1
@@ -457,7 +459,7 @@ def main():
         f"   lg = pd.read_excel('{Path(LANDGEBRUIK_PAD).name}', sheet_name='{LANDGEBRUIK_BLAD}')",
         f"   u = draai_regio('{Path(EXCEL_PAD).name}', '{LANDGEBRUIK_SCENARIO}', '{REGIO}', '{SCEN_NEERSLAG}', '{SCEN_POTVERDAMPING}',",
         f"                   '{SCEN_KWEL}', '{SCEN_WEGZIJGING}', landgebruik_df=lg,",
-        "                   cap_factor=1.0, streefpeil_fractie_override=0.8)",
+        "                   cap_factor=1.0, streefpeil_fractie_override=0.8, afregeling=False)",
         "   t = u.tijd_lang                       # per profiel per dekade, m3",
         "   print(t['eta_m3'].sum() / 1e6)        # ETa land, mln m3 per jaar",
         "   print(u.openwater['extern_m3'].sum() / 1e6)   # extern open water, mln m3 per jaar",

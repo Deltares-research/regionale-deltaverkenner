@@ -8,7 +8,7 @@ import run_meerjarig as RM
 import kalibreer_alle as K
 CAL=pd.read_pickle('kalibratie_alle.pkl').set_index('regio')
 def model(r,cf,sp,c):
-    u=draai_regio(RM.EXCEL,"baseline",r,r,r,r,r,landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,cap_factor=cf,streefpeil_fractie_override=sp,peil_weerstand_dagen=c,bergingscoefficient=0.1)
+    u=draai_regio(RM.EXCEL,"baseline",r,r,r,r,r,landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False,cap_factor=cf,streefpeil_fractie_override=sp,peil_weerstand_dagen=c,bergingscoefficient=0.1)
     assert u.balans_sluit() and u.balans_openwater_sluit()
     tl,ow=u.tijd_lang,u.openwater
     g=lambda df,k: df.groupby("dekade")[k].sum().reindex(range(1,37),fill_value=0.0).to_numpy()/1e6

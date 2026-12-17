@@ -6,7 +6,7 @@ from multiprocessing import Pool
 from regiomodel import draai_regio
 import run_meerjarig as RM
 def een(r):
-    u=draai_regio(RM.EXCEL,"baseline",r,r,r,r,r,landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018)
+    u=draai_regio(RM.EXCEL,"baseline",r,r,r,r,r,landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False)
     tl,ow=u.tijd_lang,u.openwater
     g=lambda df,c: df.groupby("dekade")[c].sum().reindex(range(1,37),fill_value=0.0).to_numpy()/1e6
     return pd.DataFrame(dict(regio=r,dekade=range(1,37),extern=g(ow,'extern_m3') if ow is not None else 0.0,

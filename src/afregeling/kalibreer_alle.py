@@ -18,7 +18,7 @@ def lhm(i):
     x=pd.read_csv(D+f'VraagTekort_dec2018_reg{i}_m3s.csv',index_col=0); x.columns=[re.sub(str(i)+'$','',k) for k in x.columns]
     return x.vraag_beregening.to_numpy()*dagen*86400/1e6, x.vraag_peilbeheer.to_numpy()*dagen*86400/1e6
 def model(r,cf,sp):
-    u=draai_regio(RM.EXCEL,"baseline",r,r,r,r,r,landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,cap_factor=cf,streefpeil_fractie_override=sp)
+    u=draai_regio(RM.EXCEL,"baseline",r,r,r,r,r,landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False,cap_factor=cf,streefpeil_fractie_override=sp)
     assert u.balans_sluit() and u.balans_openwater_sluit()
     tl,ow=u.tijd_lang,u.openwater
     g=lambda df,k: df.groupby("dekade")[k].sum().reindex(range(1,37),fill_value=0.0).to_numpy()/1e6

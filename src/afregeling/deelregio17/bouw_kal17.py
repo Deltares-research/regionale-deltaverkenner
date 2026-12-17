@@ -11,7 +11,7 @@ import run_meerjarig as RM, kalibreer17 as K
 x=pd.read_csv(K.D+'VraagTekort_dec2018_reg17_m3s.csv',index_col=0); x.columns=[re.sub('17$','',k) for k in x.columns]
 LB=K.LHM; LP=x.vraag_peilbeheer.to_numpy()*K.dagen*86400/1e6
 def rn(cf,sf,sp):
-    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,cap_factor=cf,smax2_factor=sf,streefpeil_fractie_override=sp)
+    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False,cap_factor=cf,smax2_factor=sf,streefpeil_fractie_override=sp)
     tl,ow=u.tijd_lang,u.openwater
     g=lambda df,c: df.groupby("dekade")[c].sum().reindex(range(1,37),fill_value=0.0).to_numpy()/1e6
     return dict(opp=g(tl,'aanvoer_opp_m3'),gw=g(tl,'aanvoer_gw_m3'),ext=g(ow,'extern_m3'),pa=g(tl,'aanvoer_peil_m3'),eta=g(tl,'eta_m3'),afv=g(ow,'afvoer_m3'))

@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## Afregeling vinden (17 december 2026)
+
+- `regiomodel.py`: staat de afregeling aan en ontbreekt blad `Regio_afregeling` in de invoerwerkmap, dan wordt `afregeling_v1_LHM2018.xlsx` in dezelfde map gelezen.
+  Voorheen stopten de runs, de afregelscripts, het gevoeligheidsscript en de Dash-app met "Worksheet named 'Regio_afregeling' not found".
+- `src/afregeling/` en `gevoeligheid_peil_capillair.py` rekenen expliciet met `afregeling=False`. In het gevoeligheidsscript zou anders de capillaire factor 1,0 stil door de afgeregelde factor worden vervangen.
+- Let op: `meerjarig_basecase_alle_regios_1970_2022.xlsx` (versie 1.0) is zonder afregeling gemaakt. `run_meerjarig.py` rekent nu met afregeling en geeft dus andere uitkomsten: Deelregio17, 2018: beregening uit oppervlaktewater 12,9 in plaats van 23,9 mln m3, extern water 157,6 in plaats van 60,9 mln m3.
+
 ## Opname in git (17 december 2026)
 
 - Model opgenomen in de repository `regionale-deltaverkenner`; indeling en paden aangepast (zie `README.md`), rekenregels ongewijzigd.

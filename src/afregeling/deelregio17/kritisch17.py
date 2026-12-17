@@ -7,7 +7,7 @@ from regiomodel import draai_regio
 import run_meerjarig as RM, kalibreer17b as B
 def run(par):
     cf,kf,kc,regel=par
-    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,
+    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False,
                   cap_factor=cf,kritische_fractie_override=kf,kc_factor=kc,beregening_regel_override=regel,streefpeil_fractie_override=1.0,peil_weerstand_dagen=475,bergingscoefficient=0.1)
     assert u.balans_sluit() and u.balans_openwater_sluit()
     tl,ow=u.tijd_lang,u.openwater

@@ -14,7 +14,7 @@ x=pd.read_csv(D+'VraagTekort_dec2018_reg17_m3s.csv',index_col=0); x.columns=[re.
 LHM=(x.vraag_beregening.to_numpy()*dagen*86400/1e6)
 def run(par):
     cf,sf,sp=par
-    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,
+    u=draai_regio(RM.EXCEL,"baseline","Deelregio17","Deelregio17","Deelregio17","Deelregio17","Deelregio17",landgebruik_df=RM.LGDF,tijdreeks_pad=RM.METEO,jaar=2018,afregeling=False,
                   cap_factor=cf,smax2_factor=sf,streefpeil_fractie_override=sp)
     assert u.balans_sluit() and u.balans_openwater_sluit()
     tl,ow=u.tijd_lang,u.openwater
