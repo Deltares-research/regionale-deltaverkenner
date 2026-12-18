@@ -55,44 +55,51 @@ Staring comparisons described in the accompanying document are not cases in this
 Water balance inspector
 -----------------------
 
-Interactive web app to inspect the regional water balance model output per profile
-(soil type × land use × management) per dekade, for every region in the newest delivery of full output.
+Interactive web app to inspect the regional water balance per profile (soil type × land use × management)
+per dekade. It runs the model itself: choose a region, a weather year and calibration on or off, and the
+server runs `draai_regio` for the baseline land use (a few seconds) and shows the result.
 
-Model output is delivered in dated folders, `data/4-output/YYYYMMDD/`. The scripts read the newest folder
-that contains the kind of file they need (`src/analyze/model_output.py`): the inspector the newest folder
-with full output (`uitvoer_volledig_*`), the regional app the newest folder with summary output.
+    python src/apps/waterbalance_app/serve.py
 
-    python src/apps/waterbalance_app/serve.py --export
+The server (`src/analyze/waterbalance_model.py`) reads the input workbooks in `data/3-input`: the
+parameters and the 2018 weather and seepage series from `scenario_invoer_template.xlsx` (the default,
+also for Kampereiland), the years 1970–2022 from `meteo.xlsx` (deelregio's only), the land use from
+`LandgebruiksOppervlaktes_peil.xlsx` and the calibration from `afregeling_v1_LHM2018.xlsx` (on by default,
+as the switch in the template). Each run gets the closure and consistency checks of
+`src/analyze/waterbalance.py`; the last runs are kept in memory.
 
-This exports the Excel output to JSON (`data/5-visualization/waterbalance/`) with
-`src/analyze/waterbalance.py`, runs the closure and consistency checks, and opens the app in the browser.
+The app can still show exported Excel output (`uitvoer_volledig_*` in the newest dated folder
+`data/4-output/YYYYMMDD/`): `serve.py --excel [--export]`.
 
 - **Inspect profile**: a conceptual two-zone soil diagram with arrow widths proportional to the fluxes
   (animate through the dekaden or show the whole year), the balance table per zone, storage, flux,
   evapotranspiration and ks charts, the closure residual per dekade, and a data table with a CSV download.
   It shows a single profile, or the area-weighted mean (mm) or sum (m³) of the filtered profiles.
   Units: mm, m³ or mm/d. mm/d divides by the length of the dekade (days 1–10, 11–20, 21–end of month,
-  for the model year 2018) or of the period; storages stay in mm. Per dekade or cumulative from 1 January.
+  for the weather year) or of the period; storages stay in mm. Per dekade or cumulative from 1 January.
 - **Closure check**: the Python checks, plus the annual balance and maximum residual per profile, recomputed in the browser.
 - **Compare profiles**: annual totals of any flux across profiles.
 - **Region & open water** (output with an `Open_water` sheet): balance of the whole region (all land profiles
   plus the open water buckets *peilbeheerd* and *niet peilbeheerd*), water from outside the region
   (aanvoer GW, extern, doorspoeling), the internal exchange land ↔ open water, and the balance per bucket.
-  For a whole deelregio (`DeelregioN`) also the water demand compared with LHM (see *LHM reference* below).
+  For a whole deelregio (`DeelregioN`) and weather year 2018 also the water demand compared with LHM (see *LHM reference* below).
+  For the niet peilbeheerd bucket, *extern* is the supply it could not deliver; that water goes from outside
+  the region directly to the land and is shown in brackets, outside the bucket balance.
 
 Switch regions with the *Region* selector; `#<tab>/<region>` in the URL (e.g. `#region/Kampereiland`) opens a
 tab of one region directly. Profiles with '+ peil' get `aanvoer_peil` (surface water topping zone 2 up to the
-target level) as an input of zone 2. The `_m3` columns of newer output are Excel formulas without cached
+target level) as an input of zone 2. The `_m3` columns of newer Excel output are formulas without cached
 values; the export recomputes them as mm × area / 1000.
 
 Closure tests: `python -m unittest discover tests`.
 
 **Distributing the app (offline, no Python or server needed):**
 
-    python src/apps/waterbalance_app/build_standalone.py --export
+    python src/apps/waterbalance_app/build_standalone.py                      # all regions, 2018
+    python src/apps/waterbalance_app/build_standalone.py Deelregio17 --jaar 1976 --afregeling 0
 
-This writes `dist/waterbalance_inspector/`, which contains:
-- `waterbalance_inspector.html`: the whole app, with the CSS, JavaScript and all datasets built in
+This runs the model for the regions and writes `dist/waterbalance_inspector/` (all regions: about 14 MB), which contains:
+- `waterbalance_inspector.html`: the whole app, with the CSS, JavaScript and all runs built in (it cannot run the model itself)
 - `start_waterbalance_inspector.bat`: opens the HTML file in the default browser
 - `README.txt`
 

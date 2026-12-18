@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## Waterbalans-inspector rekent zelf (18 december 2026)
+
+- De waterbalans-inspector (`src/apps/waterbalance_app`) draait het model nu zelf via `src/analyze/waterbalance_model.py`: regio, meteojaar (2018 uit het sjabloon of 1970-2022 uit `meteo.xlsx`) en afregeling aan/uit zijn in de app te kiezen. De Excel-uitvoer is niet meer nodig (nog wel te gebruiken met `serve.py --excel`). Rekenregels van het model ongewijzigd.
+- Controle open water in `src/analyze/waterbalance.py` gecorrigeerd: bij het niet-peilbeheerde open water gaat `extern` (wat het bakje niet kon leveren) rechtstreeks naar het land en telt niet mee in de balans van het bakje, zoals in `openwater.py`. Voorheen faalde de controle in regio's waar dat bakje tekortschoot (Deelregio1, 4, 5, 6, 15 en 20 in 2018); dat bleef onopgemerkt omdat de Excel-uitvoer alleen Deelregio17 en Kampereiland bevatte.
+- Bevinding, niet aangepast: in tien regio's (Deelregio1-6, 9, 15, 18 en 19, 2018 met afregeling) wordt de voorraad van zone 2 licht negatief, tot circa -5 mm, bij niet-beheerde profielen op zand (bos, natuur) met veel wegzijging. Wegzijging wordt onttrokken ook als zone 2 leeg is. De inspector meldt dit als mislukte controle "no negative storages".
+
 ## Afregeling vinden (17 december 2026)
 
 - `regiomodel.py`: staat de afregeling aan en ontbreekt blad `Regio_afregeling` in de invoerwerkmap, dan wordt `afregeling_v1_LHM2018.xlsx` in dezelfde map gelezen.

@@ -16,6 +16,12 @@
     <label class="ctl">Region
       <select id="dataset" title="Regions in the newest model output folder (data/4-output/YYYYMMDD)"></select>
     </label>
+    <label class="ctl model-only" hidden>Weather year
+      <select id="run-year" title="Weather and seepage series the model runs with: the 2018 series of the input template, or a year from meteo.xlsx (1970-2022, deelregio's only)"></select>
+    </label>
+    <label class="chk model-only" hidden title="Calibration per region (afregeling_v1_LHM2018.xlsx): capillary rise factor, target level, resistance open water - zone 2">
+      <input type="checkbox" id="run-afr"> Calibration
+    </label>
     <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
       <button data-unit="mm" class="on" role="radio" aria-checked="true">mm</button>
       <button data-unit="mmd" role="radio" aria-checked="false" title="Rate: divided by the days of the dekade or period (third dekade = day 21 to month end). Storages stay in mm.">mm/d</button>

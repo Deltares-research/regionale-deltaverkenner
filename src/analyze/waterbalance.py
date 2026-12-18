@@ -22,11 +22,15 @@ part is *not* withdrawn from zone 2, so it is an external source for the profile
 Sheet ``Open_water`` (newer output) holds per open water bucket (``peilbeheerd`` for the profiles
 with '+ peil', ``niet peilbeheerd`` for the others) and dekade the balance in m3:
 
-    in : neerslag + kwel + instroom_land + extern
+    in : neerslag + kwel + instroom_land (+ extern, peilbeheerd only)
     out: verdamping + wegzijging + onttrekking_land + afvoer      (+ storage change)
 
-``instroom_land`` is the discharge of the land profiles (water_afgevoerd), ``onttrekking_land`` the
-supply to them (aanvoer_opp + aanvoer_peil), ``extern`` the water let in from outside the region.
+``instroom_land`` is the discharge of the land profiles (water_afgevoerd), ``onttrekking_land`` what the
+bucket supplies to them, ``extern`` the water from outside the region. For the peilbeheerd bucket ``extern``
+is the inlet that keeps the level and ``onttrekking_land`` the whole supply (aanvoer_opp + aanvoer_peil). For
+the niet peilbeheerd bucket (and a bucket without area) ``extern`` is the part of the supply the bucket could
+not deliver: it goes from outside the region directly to the land and does not pass through the bucket, so
+``onttrekking_land + extern`` is the whole supply (``src/model/openwater.py``).
 
 The ``_m3`` columns of newer output are Excel formulas without cached values; they are then
 recomputed as mm x area / 1000.
@@ -171,9 +175,16 @@ def zone_residuals(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def extern_bypasses(ow: pd.DataFrame) -> pd.Series:
+    """True where ``extern`` goes directly to the land instead of into the bucket: the niet peilbeheerd bucket
+    (shortage it could not deliver) and a bucket without area (all supply is external)."""
+    return (ow.klasse != "peilbeheerd") | (ow.oppervlak_m2 <= 0)
+
+
 def ow_residual(ow: pd.DataFrame) -> pd.Series:
     """Per-row residual (m3) of an open water bucket."""
-    r = sum(ow[f"{c}_m3"] for c in OW_IN) - sum(ow[f"{c}_m3"] for c in OW_OUT)
+    inflow = sum(ow[f"{c}_m3"] for c in OW_IN) - ow.extern_m3.where(extern_bypasses(ow), 0.0)
+    r = inflow - sum(ow[f"{c}_m3"] for c in OW_OUT)
     return r - (ow.voorraad_eind_m3 - ow.voorraad_begin_m3)
 
 
@@ -244,9 +255,10 @@ def run_checks(df: pd.DataFrame, tol: float = TOLERANCE_MM, ow: pd.DataFrame | N
         for k, lb in land.items():
             o = ow[ow.klasse == k].set_index("dekade").reindex(lb.index, fill_value=0.0)
             d_in = max(d_in, (o.instroom_land_m3 - lb.water_afgevoerd_m3).abs().max())
-            d_out = max(d_out, (o.onttrekking_land_m3 - lb.aanvoer_opp_m3 - lb.aanvoer_peil_m3).abs().max())
+            direct = o.extern_m3.where(extern_bypasses(o.assign(klasse=k)), 0.0)
+            d_out = max(d_out, (o.onttrekking_land_m3 + direct - lb.aanvoer_opp_m3 - lb.aanvoer_peil_m3).abs().max())
         add("open water instroom_land = land discharge, per bucket (m3)", d_in, t=tol_m3)
-        add("open water onttrekking_land = aanvoer_opp + aanvoer_peil (m3)", d_out, t=tol_m3)
+        add("open water supply to the land = aanvoer_opp + aanvoer_peil (m3)", d_out, t=tol_m3)
         neg_ow = int((ow[[f"{c}_m3" for c in OW_SERIES]] < -tol_m3).sum().sum())
         add("open water terms >= 0 (count negative)", neg_ow, ok=neg_ow == 0)
         add("open water evaporation <= potential (max excess, m3)",
@@ -254,9 +266,13 @@ def run_checks(df: pd.DataFrame, tol: float = TOLERANCE_MM, ow: pd.DataFrame | N
     return checks
 
 
-def to_json_payload(df: pd.DataFrame, meta: dict, source: Path, ow: pd.DataFrame | None = None) -> dict:
+def to_json_payload(df: pd.DataFrame, meta: dict, source: Path | str, ow: pd.DataFrame | None = None,
+                    year: int = YEAR, crit: dict | None = None) -> dict:
+    """JSON for the web app. ``source`` is the output file, or a label for a direct model run
+    (``waterbalance_model.py``), which also passes the weather ``year`` and the exact critical fraction per
+    profile (``crit``); otherwise the critical fraction is derived from the output."""
     res = zone_residuals(df)
-    crit = critical_fraction(df)
+    crit = pd.Series(crit) if crit is not None else critical_fraction(df)
     profiles = []
     for pid, sub in df.groupby("profiel", sort=False):
         sub = sub.sort_values("dekade")
@@ -293,20 +309,20 @@ def to_json_payload(df: pd.DataFrame, meta: dict, source: Path, ow: pd.DataFrame
                 "series": {c: np.round(sub[f"{c}_m3"].to_numpy(float), 3).tolist() for c in OW_SERIES},
                 "residual_m3": [float(f"{x:.3g}") for x in ow_residual(sub.assign(klasse=k))],
             })
-    # LHM 4.3.3 water demand of the deelregio as a reference (only for a whole DeelregioN, m3 per dekade)
+    # LHM 4.3.3 water demand of the deelregio as a reference (only for a whole DeelregioN and the LHM year, m3 per dekade)
     nr = lhm.region_number(meta.get("Regio", ""))
-    vraag = lhm.read_vraag(nr)
+    vraag = lhm.read_vraag(nr) if year == lhm.YEAR else None
     lhm_ref = None if vraag is None else {
         **lhm.info(), "region": nr,
         "series": {k: np.round(v, 1).tolist() for k, v in vraag.items()},
     }
     checks = run_checks(df, ow=ow)
     return {
-        "source": source.name,
-        "folder": source.parent.name,
+        "source": source.name if isinstance(source, Path) else str(source),
+        "folder": source.parent.name if isinstance(source, Path) else "",
         "meta": {k: (str(v) if not isinstance(v, (int, float)) else v) for k, v in meta.items()},
         "n_dekade": N_DEKADE,
-        "year": YEAR,
+        "year": year,
         "tolerance_mm": TOLERANCE_MM,
         "checks": [c.__dict__ for c in checks],
         "profiles": profiles,

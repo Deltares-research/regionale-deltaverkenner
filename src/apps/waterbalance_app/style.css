@@ -181,3 +181,7 @@ details summary { cursor: pointer; display: flex; gap: 12px; align-items: center
 table.bal.cmp th:not(:first-child), table.bal.cmp td:not(:first-child) { text-align: right; white-space: nowrap; }
 table.bal .indent { padding-left: 18px; display: inline-block; }
 .card-h h4 { margin: 12px 0 0; font-size: 13px; font-weight: 600; }
+
+/* model mode: a model run is in progress */
+body.busy { cursor: progress; }
+body.busy main, body.busy .sidebar { opacity: .5; pointer-events: none; transition: opacity .2s; }

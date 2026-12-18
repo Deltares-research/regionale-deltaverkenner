@@ -1,6 +1,7 @@
 'use strict';
 /* Water balance inspector - static app, no dependencies.
-   Data: JSON written by src/analyze/waterbalance.py (one file per model output + index.json). */
+   Data: model runs from serve.py (api/run, src/analyze/waterbalance_model.py), or exported JSON files
+   (src/analyze/waterbalance.py or waterbalance_model.py: one file per region + index.json). */
 
 const DATA_DIR = new URLSearchParams(location.search).get('data') || '../../../data/5-visualization/waterbalance/';
 const ND = 36;
@@ -53,7 +54,7 @@ const col = k => `var(--c-${k})`;
 const fname = k => FLUX[k]?.label ?? k;
 
 const S = {
-  index: [], data: null, unit: 'mm', sel: AGG, dek: 19, year: false, cum: false, tab: 'inspect', timer: null,
+  index: [], data: null, model: null, unit: 'mm', sel: AGG, dek: 19, year: false, cum: false, tab: 'inspect', timer: null,
   filters: { bodemtype: '', landgebruik: '', beregening: '', peilklasse: '' }, cmpVar: 'eta', lhmCat: 'totaal', sort: null, view: null, ds: 0,
 };
 const $ = id => document.getElementById(id);
@@ -70,14 +71,47 @@ async function getJSON(name) {
   return r.json();
 }
 
-async function init() {
+/* Model mode: served by serve.py, which runs the model (api/options, api/run). Otherwise (standalone build,
+   ?data=..., or a plain web server) the app reads exported JSON files. */
+const API = '/api/';
+async function getOptions() {
+  if (window.WB_DATA || new URLSearchParams(location.search).get('data')) return null;
   try {
-    S.index = await getJSON('index.json');
-  } catch (e) {
-    document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
-      <code>${DATA_DIR}index.json</code>. Run <code>python src/apps/waterbalance_app/serve.py</code>
-      from the repository root (it exports the model output and serves this page).</p></div>`;
-    return;
+    const r = await fetch(API + 'options');
+    if (!r.ok) return null;
+    const o = await r.json();
+    return Array.isArray(o.regions) ? o : null;
+  } catch { return null; }
+}
+
+/* weather years for the region: the template series (2018) always, the meteo years only where available */
+function fillYears() {
+  const d = S.index[+$('dataset').value], sel = $('run-year'), cur = sel.value;
+  const years = d.years ? S.model.years : [];
+  sel.innerHTML = `<option value="">${S.model.template_year} (template)</option>`
+    + years.map(y => `<option${y === S.model.template_year ? ' title="Same weather as the template; seepage from meteo.xlsx"' : ''}>${y}</option>`).join('');
+  sel.value = years.includes(+cur) ? cur : '';
+  sel.disabled = !years.length;
+}
+
+async function init() {
+  S.model = await getOptions();
+  if (S.model) {
+    S.index = S.model.regions.map(o => ({ label: o.region, region: o.region, years: o.years }));
+    document.querySelectorAll('.model-only').forEach(e => { e.hidden = false; });
+    $('dataset').title = 'Region to run the model for (land use: baseline)';
+    $('run-afr').checked = !!S.model.afregeling;
+    $('run-year').onchange = () => loadDataset(S.ds, true);
+    $('run-afr').onchange = () => loadDataset(S.ds, true);
+  } else {
+    try {
+      S.index = await getJSON('index.json');
+    } catch (e) {
+      document.querySelector('main').innerHTML = `<div class="card"><h3>No data found</h3><p>Could not load
+        <code>${DATA_DIR}index.json</code>. Run <code>python src/apps/waterbalance_app/serve.py</code>
+        from the repository root (it runs the model and serves this page).</p></div>`;
+      return;
+    }
   }
   const ds = $('dataset');
   ds.innerHTML = S.index.map((d, i) => `<option value="${i}">${esc(d.label)}</option>`).join('');
@@ -93,12 +127,45 @@ async function init() {
 const TABS = ['inspect', 'closure', 'compare', 'region'];
 const FILTERS = ['bodemtype', 'landgebruik', 'beregening', 'peilklasse'];
 
-async function loadDataset(i) {
+/* run the model on the server (model mode); returns null if a newer request superseded this one */
+let runToken = 0;
+async function runModel(d) {
+  const token = ++runToken;
+  const q = new URLSearchParams({ regio: d.region, jaar: $('run-year').value, afregeling: $('run-afr').checked ? 1 : 0 });
+  const meta = $('dataset-meta');
+  meta.textContent = `Running the model for ${d.region}…`;
+  document.body.classList.add('busy');
+  try {
+    const r = await fetch(API + 'run?' + q);
+    const j = await r.json();
+    if (token !== runToken) return null;
+    if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`);
+    return j;
+  } catch (e) {
+    if (token === runToken) meta.textContent = `Model run failed: ${e.message}`;
+    return null;
+  } finally {
+    if (token === runToken) document.body.classList.remove('busy');
+  }
+}
+
+/* keep = same region with another weather year or calibration: keep the filters and the selected profile */
+async function loadDataset(i, keep = false) {
   S.ds = i;
-  S.data = await getJSON(S.index[i].file);
+  if (S.model) {
+    fillYears();
+    const data = await runModel(S.index[i]);
+    if (!data) return;
+    S.data = data;
+  } else {
+    S.data = await getJSON(S.index[i].file);
+  }
   setYear(S.data.year ?? 2018);
   const m = S.data.meta;
-  $('dataset-meta').textContent = `${S.data.folder ? S.data.folder + '/' : ''}${S.data.source} · ${S.data.year ?? 2018} · ${m['Regio'] ?? ''} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`;
+  $('dataset-meta').textContent = S.data.model
+    ? `${m['Regio'] ?? ''} · ${S.data.source} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`
+    : `${S.data.folder ? S.data.folder + '/' : ''}${S.data.source} · ${S.data.year ?? 2018} · ${m['Regio'] ?? ''} · scenario ${m['Landgebruiksscenario'] ?? ''} · ${S.data.profiles.length} profiles`;
+  $('dataset-meta').title = m['Afregeling per regio'] ? `Calibration: ${m['Afregeling per regio']}` : '';
   setTab(S.tab);
   // management 'beregend_opp + peil' splits into sprinkling (beregend_opp) and the open water bucket the
   // profile belongs to (peilbeheerd for '+ peil', else niet peilbeheerd), filtered independently
@@ -110,9 +177,10 @@ async function loadDataset(i) {
   for (const f of FILTERS) {
     const vals = [...new Set(S.data.profiles.map(p => p[f]))].sort();
     $('f-' + f).innerHTML = `<option value="">All</option>` + vals.map(v => `<option>${esc(v)}</option>`).join('');
-    S.filters[f] = '';
+    if (!(keep && vals.includes(S.filters[f]))) S.filters[f] = '';
+    $('f-' + f).value = S.filters[f];
   }
-  S.sel = AGG;
+  if (!(keep && S.data.profiles.some(p => p.id === S.sel))) S.sel = AGG;
   renderAll();
 }
 
@@ -876,13 +944,17 @@ const OW = {
   neerslag: { label: 'Precipitation on open water', color: col('neerslag') },
   kwel: { label: 'Kwel into open water', color: col('kwel') },
   instroom_land: { label: 'Discharge from the land', color: col('overstort2') },
-  extern: { label: 'External: inlet / shortage (extern)', color: 'var(--c-extern)' },
+  extern: { label: 'External (extern): inlet; in brackets: shortage directly to the land', color: 'var(--c-extern)' },
   verdamping: { label: 'Open water evaporation', color: col('eta') },
   wegzijging: { label: 'Wegzijging from open water', color: col('wegzijging') },
   onttrekking_land: { label: 'Supply to the land (aanvoer opp + peil)', color: col('aanvoer_opp') },
   afvoer: { label: 'Discharge out of the region (afvoer)', color: 'var(--c-afvoer)' },
 };
 const OW_IN = ['neerslag', 'kwel', 'instroom_land', 'extern'], OW_OUT = ['verdamping', 'wegzijging', 'onttrekking_land', 'afvoer'];
+/* extern flows into the peilbeheerd bucket (inlet that keeps the level); for the niet peilbeheerd bucket (and a bucket
+   without area) it is the shortage the bucket could not deliver, which goes directly to the land (model: openwater.py) */
+const externDirect = b => b.klasse !== 'peilbeheerd' || b.area_m2 <= 0;
+const owIn = b => externDirect(b) ? OW_IN.filter(k => k !== 'extern') : OW_IN;
 
 /** Region series (land = all profiles, ignoring the filter; + open water) in m3, or in mm over the region area. */
 function buildRegion(unit) {
@@ -962,8 +1034,12 @@ function renderRegion() {
   // --- open water table: one column per bucket
   const B = R.buckets;
   const cell = (b, k) => fmt(pv(b.s[k]));
-  const bRow = (k, sign) => `<tr${B.every(b => Math.abs(pv(b.s[k])) < 1e-12) ? ' class="muted"' : ''}><td>${swatch(OW[k].color)}${esc(OW[k].label)}</td>${B.map(b => `<td>${sign}${cell(b, k)}</td>`).join('')}</tr>`;
-  const bSum = (ks, lbl) => `<tr class="sum"><td>${lbl}</td>${B.map(b => `<td>${fmt(sum(ks.map(k => pv(b.s[k]))))}</td>`).join('')}</tr>`;
+  const direct = (b, k) => k === 'extern' && externDirect(b);
+  const bCell = (b, k, sign) => direct(b, k)
+    ? `<td class="muted" title="Shortage the bucket could not deliver: from outside the region directly to the land, not through the bucket">(${cell(b, k)})</td>`
+    : `<td>${sign}${cell(b, k)}</td>`;
+  const bRow = (k, sign) => `<tr${B.every(b => Math.abs(pv(b.s[k])) < 1e-12) ? ' class="muted"' : ''}><td>${swatch(OW[k].color)}${esc(OW[k].label)}</td>${B.map(b => bCell(b, k, sign)).join('')}</tr>`;
+  const bSum = (ks, lbl) => `<tr class="sum"><td>${lbl}</td>${B.map(b => `<td>${fmt(sum(ks.filter(k => !direct(b, k)).map(k => pv(b.s[k]))))}</td>`).join('')}</tr>`;
   const bRes = B.map(b => { const x = pv(b.res); return { x, ok: closes({ tol: R.tol }, x) }; });
   $('ow-table').innerHTML = `<table class="bal"><thead><tr><th>Term (${head})</th>${B.map(b => `<th>${esc(b.klasse)}<div class="muted small">${km2(b.area_m2)}</div></th>`).join('')}</tr></thead><tbody>
     ${OW_IN.map(k => bRow(k, '+')).join('')}${bSum(OW_IN, 'Total in')}
@@ -995,11 +1071,11 @@ function renderRegion() {
     <div class="legend" id="lg-ow${j}"></div><div class="chart" id="ch-ow${j}"></div></div>`).join('');
   B.filter(b => b.area_m2 > 0 || Object.values(b.s).some(a => a.some(x => Math.abs(x) > 1e-12))).forEach((b, j) => {
     const mk = k => ({ label: OW[k].label, color: OW[k].color, values: toChart(b.s[k]) });
-    const ai = OW_IN.filter(k => b.s[k].some(x => Math.abs(x) > 1e-12)), ao = OW_OUT.filter(k => b.s[k].some(x => Math.abs(x) > 1e-12));
+    const ai = owIn(b).filter(k => b.s[k].some(x => Math.abs(x) > 1e-12)), ao = OW_OUT.filter(k => b.s[k].some(x => Math.abs(x) > 1e-12));
     const ds = { label: 'ΔS', color: 'var(--c-ds)', values: toChart(b.s.voorraad_eind.map((x, i) => x - b.s.voorraad_begin[i])) };
     const res = toChart(b.res);
     legend(`lg-ow${j}`, [...ai.map(k => ({ label: `+ ${OW[k].label}`, color: OW[k].color })), ...ao.map(k => ({ label: `− ${OW[k].label}`, color: OW[k].color })),
-      { label: ds.label, color: ds.color, kind: 'dot' }], [...OW_IN, ...OW_OUT].filter(k => !ai.includes(k) && !ao.includes(k)).map(k => OW[k].label));
+      { label: ds.label, color: ds.color, kind: 'dot' }], [...owIn(b), ...OW_OUT].filter(k => !ai.includes(k) && !ao.includes(k)).map(k => OW[k].label));
     timeChart($(`ch-ow${j}`), { pos: ai.map(mk), neg: ao.map(mk), dots: [ds], height: 240,
       tipExtra: i => `<tr><td></td><td class="muted">residual</td><td class="v">${fmtRes(res[i])}</td></tr>` });
   });
