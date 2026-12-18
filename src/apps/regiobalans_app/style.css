@@ -260,3 +260,10 @@ table.bal tr.changed td:first-child { font-weight: 600; }
 table.bal tr.key td { font-weight: 700; }
 body.busy { cursor: progress; }
 body.busy #chg-results, body.busy #tab-region, body.busy #tab-profiles { opacity: .5; transition: opacity .2s; }
+
+/* full water balance (region tab) */
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; margin: 8px 0 12px; }
+@media (max-width: 1300px) { .grid-3 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 800px) { .grid-3 { grid-template-columns: 1fr; } }
+#full-card .card-h h4 { margin: 8px 0 4px; font-size: 13px; }
+#full-status:not(:empty) { margin-top: 8px; }

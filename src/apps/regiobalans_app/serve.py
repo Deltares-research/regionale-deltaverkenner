@@ -11,6 +11,9 @@ API (JSON; jaar empty = the 2018 series of the input template, afregeling 1/0, e
     GET  api/landuse?regio=                            baseline land use: area per soil type x land use x form
     POST api/apply     {regio, changes}                scenario land use, without running the model
     POST api/scenario  {regio, jaar, afregeling, changes}   run baseline and scenario
+    POST api/full      {regio: A or [A, B], jaar, afregeling[, changes]}
+                       full water balance (root zone, groundwater zone, open water; m3 per dekade) of the
+                       baseline of the regions, or of the scenario of one region; from the runs kept in memory
 
 The land use changes are described in src/analyze/regiobalans_model.py. Runs are kept in memory.
 """
@@ -100,11 +103,26 @@ class ModelHandler(NoCacheHandler):
                 names = [r for r in (q.get("regio", [""])[0].split(",")) if r] or self._regions()
                 for r in names:
                     self._check_region(r)
-                regions = [self._baseline(r, jaar, afr) for r in names]
+                regions = [m.without_full(self._baseline(r, jaar, afr)) for r in names]
                 return self._json({**m.header(self._year(jaar)), "regions": regions})
             if path == "/api/landuse":
                 regio = self._check_region(q.get("regio", [""])[0])
                 return self._json({"regio": regio, "wide": m.wide(m.baseline_rows(regio))})
+            if path == "/api/full" and body is not None:
+                jaar, afr = self._settings({k: [str(v) if v is not None else ""] for k, v in body.items()
+                                            if k in ("jaar", "afregeling")})
+                names = body.get("regio") or []
+                names = [names] if isinstance(names, str) else list(names)
+                for r in names:
+                    self._check_region(r)
+                changes = body.get("changes") or []
+                if changes:
+                    if len(names) != 1:
+                        raise ValueError("a scenario has one region")
+                    full = {names[0]: self._scenario(names[0], jaar, afr, changes)[2]["full"]}
+                else:
+                    full = {r: self._baseline(r, jaar, afr)["full"] for r in names}
+                return self._json({"full": full})
             if path in ("/api/apply", "/api/scenario") and body is not None:
                 regio = self._check_region(body.get("regio", ""))
                 changes = body.get("changes") or []
@@ -118,10 +136,8 @@ class ModelHandler(NoCacheHandler):
                 jaar, afr = self._settings({k: [str(v) if v is not None else ""] for k, v in body.items()
                                             if k in ("jaar", "afregeling")})
                 baseline = self._baseline(regio, jaar, afr)
-                key = ("scenario", regio, jaar, afr, json.dumps(changes, sort_keys=True))
-                print(f"scenario run: {regio}, {jaar or 'template 2018'}, {len(changes)} change(s)")
-                scen = self.cache.get(key, lambda: m.run_entry(regio, jaar, afr, rows=rows, name=m.SCENARIO))
-                out.update(baseline=baseline, scenario=scen,
+                scen = self._scenario(regio, jaar, afr, changes, rows)[2]
+                out.update(baseline=m.without_full(baseline), scenario=m.without_full(scen),
                            base_wide=m.wide(base), **m.header(self._year(jaar)))
                 return self._json(out)
             self._json({"error": f"unknown request {path}"}, 404)
@@ -155,6 +171,18 @@ class ModelHandler(NoCacheHandler):
             print(f"baseline run: {regio}, {jaar or 'template 2018'}")
             return self.model.run_entry(regio, jaar, afr)
         return self.cache.get(("baseline", regio, jaar, afr), compute)
+
+    def _scenario(self, regio, jaar, afr, changes, rows=None):
+        """(rows, notes, entry) of a scenario run, kept in memory."""
+        notes = []
+        if rows is None:
+            rows, notes = self.model.apply_changes(self.model.baseline_rows(regio), changes)
+        key = ("scenario", regio, jaar, afr, json.dumps(changes, sort_keys=True))
+
+        def compute():
+            print(f"scenario run: {regio}, {jaar or 'template 2018'}, {len(changes)} change(s)")
+            return self.model.run_entry(regio, jaar, afr, rows=rows, name=self.model.SCENARIO)
+        return rows, notes, self.cache.get(key, compute)
 
     def _json(self, obj, status=200):
         body = json.dumps(obj, separators=(",", ":")).encode("utf-8")

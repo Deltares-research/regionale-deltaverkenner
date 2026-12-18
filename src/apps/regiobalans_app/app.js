@@ -86,7 +86,7 @@ const S = {
   data: null, scen: null, regions: [], unit: 'mm', sel: ALL, dek: 19, year: true, cum: false, tab: 'region', timer: null,
   mapVar: 'sw_supply', cmpVar: 'sw_supply', lhmCat: 'totaal', filters: { bodemtype: '', landgebruik: '', beheer: '' }, prof: null,
   sortCmp: { k: null, dir: -1 }, sortProf: { k: 'supply', dir: -1 },
-  model: null, loadingAll: false, lu: {}, luSoil: '',
+  model: null, loadingAll: false, lu: {}, luSoil: '', full: false,
   chg: { list: [], preview: null, result: null, ranKey: null, error: null, busy: false },
 };
 /* a region's key: its number for a deelregio, else its name (Kampereiland) */
@@ -765,7 +765,230 @@ function renderRegion() {
   timeChart($('ch-sto'), { lines: [{ label: 'Storage relative to 1 January, end of dekade', color: col('storage'), values: v.s.sto }], zero: true, height: 230, state: true, tipFmt: fmtS });
 
   safe('LHM comparison', () => lhmCompare(v, regs));
+  safe('full balance', renderFull);
   dataTable(v);
+}
+
+/* ------------------------------------------------ full water balance (model) */
+/* On request: the root zone (zone 1) and groundwater zone (zone 2) of all profiles, with storages, and the open
+   water buckets, from the model run (server: POST api/full; in the standalone build already in the data).
+   Series in m3 per dekade; mm over the computed land area, as elsewhere in this app. */
+const FB = {
+  neerslag: { label: 'Precipitation', color: col('neerslag') },
+  aanvoer_opp: { label: 'Sprinkling from surface water', color: col('aanvoer_opp') },
+  aanvoer_gw: { label: 'Sprinkling from groundwater', color: col('aanvoer_gw') },
+  capillaire_opstijging: { label: 'Capillary rise (zone 2 → 1)', color: col('capillaire_opstijging') },
+  eta: { label: 'Actual evapotranspiration (ETa)', color: col('eta') },
+  percolatie: { label: 'Percolation (zone 1 → 2)', color: col('zone1') },
+  kwel: { label: 'Upward seepage (kwel)', color: col('kwel') },
+  aanvoer_peil: { label: 'Level management supply (peil)', color: col('aanvoer_peil') },
+  wegzijging: { label: 'Downward seepage (wegzijging)', color: col('wegzijging') },
+  overstort2: { label: 'Discharge to open water (overflow zone 2)', color: col('overstort2') },
+  doorspoeling: { label: 'Flushing supply (doorspoeling)', color: col('doorspoeling') },
+  afvoer_spoeling_bypass: { label: 'Flushing bypass to open water', color: col('afvoer_spoeling_bypass') },
+};
+const Z1_IN = ['neerslag', 'aanvoer_opp', 'aanvoer_gw', 'capillaire_opstijging'], Z1_OUT = ['eta', 'percolatie'];
+const Z2_IN = ['percolatie', 'kwel', 'aanvoer_peil'], Z2_OUT = ['capillaire_opstijging', 'wegzijging', 'overstort2'];
+const FOW = {
+  neerslag: { label: 'Precipitation on open water', color: col('ow_prec') },
+  kwel: { label: 'Kwel into open water', color: col('kwel') },
+  instroom_land: { label: 'Discharge from the land', color: col('overstort2') },
+  extern_in: { label: 'Inlet from outside the region', color: 'var(--c-extern)' },
+  verdamping: { label: 'Open water evaporation', color: col('ow_evap') },
+  wegzijging: { label: 'Wegzijging from open water', color: col('wegzijging') },
+  onttrekking_land: { label: 'Supply to the land (sprinkling sw + peil)', color: col('aanvoer_opp') },
+  afvoer: { label: 'Discharge out of the region', color: 'var(--c-afvoer_regio)' },
+};
+const FOW_IN = ['neerslag', 'kwel', 'instroom_land', 'extern_in'], FOW_OUT = ['verdamping', 'wegzijging', 'onttrekking_land', 'afvoer'];
+const zeros = () => new Array(ND).fill(0);
+const addTo = (a, b) => { for (let i = 0; i < ND; i++) a[i] += b[i]; return a; };
+const isZero = a => a.every(x => Math.abs(x) < 1e-9);
+
+/** Sum the full balance of regions (m3); buckets by class. extern is split: into the bucket, or directly to the land. */
+function fullOf(regs) {
+  const land = {}, buckets = {};
+  let aLand = 0;
+  for (const r of regs) {
+    const f = r.full;
+    aLand += f.area_land_m2;
+    for (const [k, a] of Object.entries(f.land)) addTo(land[k] ??= zeros(), a);
+    for (const b of f.buckets) {
+      const t = buckets[b.klasse] ??= { klasse: b.klasse, area_m2: 0, s: { extern_in: zeros(), extern_direct: zeros() } };
+      t.area_m2 += b.area_m2;
+      for (const [k, a] of Object.entries(b.series)) if (k !== 'extern') addTo(t.s[k] ??= zeros(), a);
+      addTo(b.extern_direct ? t.s.extern_direct : t.s.extern_in, b.series.extern);
+    }
+  }
+  const B = ['peilbeheerd', 'niet peilbeheerd'].map(k => buckets[k]).filter(Boolean)
+    .filter(b => b.area_m2 > 0 || Object.values(b.s).some(a => !isZero(a)));
+  return { aLand, land, buckets: B };
+}
+
+/** Convert a full balance (m3) to the current unit: m3, or mm over the computed land area. */
+function fullIn(F) {
+  const cv = a => isVol() ? a.slice() : a.map(x => x / F.aLand * 1000);
+  const L = Object.fromEntries(Object.entries(F.land).map(([k, a]) => [k, cv(a)]));
+  const B = F.buckets.map(b => ({ ...b, s: Object.fromEntries(Object.entries(b.s).map(([k, a]) => [k, cv(a)])) }));
+  const ow = k => B.reduce((t, b) => addTo(t, b.s[k] || zeros()), zeros());
+  const map = f => L.neerslag.map((_, i) => f(i));
+  const R = {   // the region as a whole: exchange with outside the region only
+    in: {
+      neerslag_land: { label: 'Precipitation on land', color: col('neerslag'), v: L.neerslag },
+      neerslag_ow: { label: 'Precipitation on open water', color: col('ow_prec'), v: ow('neerslag'), ow: true },
+      kwel_land: { label: 'Kwel on land', color: col('kwel'), v: L.kwel },
+      kwel_ow: { label: 'Kwel into open water', color: col('kwel'), v: ow('kwel'), ow: true },
+      aanvoer_gw: { label: 'Sprinkling from groundwater', color: col('aanvoer_gw'), v: L.aanvoer_gw },
+      doorspoeling: { label: 'Flushing supply (doorspoeling)', color: col('doorspoeling'), v: L.doorspoeling },
+      extern: { label: 'Inlet from outside the region (extern)', color: 'var(--c-extern)', v: map(i => ow('extern_in')[i] + ow('extern_direct')[i]) },
+    },
+    out: {
+      eta: { label: 'ETa land', color: col('eta'), v: L.eta },
+      verdamping_ow: { label: 'Open water evaporation', color: col('ow_evap'), v: ow('verdamping') },
+      wegz_land: { label: 'Wegzijging land', color: col('wegzijging'), v: L.wegzijging },
+      wegz_ow: { label: 'Wegzijging open water', color: col('wegzijging'), v: ow('wegzijging'), ow: true },
+      afvoer: { label: 'Discharge out of the region', color: 'var(--c-afvoer_regio)', v: ow('afvoer') },
+    },
+    dsLand: map(i => L.voorraad1_einde[i] - L.voorraad1_begin[i] + L.voorraad2_einde[i] - L.voorraad2_begin[i]),
+    dsOw: map(i => (ow('voorraad_eind')[i] || 0) - (ow('voorraad_begin')[i] || 0)),
+  };
+  // open water part of a term: lighter shade of the land colour
+  for (const t of [...Object.values(R.in), ...Object.values(R.out)]) if (t.ow) t.color = `color-mix(in oklab, ${t.color} 55%, var(--surface-1))`;
+  R.res = map(i => sum(Object.values(R.in).map(t => t.v[i])) - sum(Object.values(R.out).map(t => t.v[i])) - R.dsLand[i] - R.dsOw[i]);
+  return { L, B, R, ow };
+}
+
+/* the regions in view whose full balance still has to be fetched; scenario entries carry the request (r.req) */
+let fullToken = 0;
+async function ensureFull(regs) {
+  const need = regs.filter(r => !r.full && !r.fullErr);
+  if (!need.length || !S.model) return;
+  const tok = ++fullToken;
+  $('full-status').textContent = `Computing the full water balance of ${need.length} region${need.length === 1 ? '' : 's'}…`;
+  try {
+    const base = need.filter(r => !r.req), scen = need.filter(r => r.req);
+    const jobs = [];
+    if (base.length) jobs.push(api('full', { ...runSettings(), regio: base.map(r => r.regio) }).then(d => base.forEach(r => { r.full = d.full[r.regio]; })));
+    for (const r of scen) jobs.push(api('full', r.req).then(d => { r.full = d.full[r.regio]; }));
+    await Promise.all(jobs);
+  } catch (e) {
+    need.forEach(r => { if (!r.full) r.fullErr = e.message; });
+  }
+  if (tok === fullToken && S.tab === 'region') safe('full balance', renderFull);
+}
+
+function renderFull() {
+  const regs = regionsOf(S.sel);
+  const btn = $('full-btn');
+  btn.textContent = S.full ? 'Hide' : 'Show full water balance';
+  $('full-body').hidden = true;
+  $('full-status').textContent = '';
+  if (!S.full) return;
+  const missing = regs.filter(r => !r.full);
+  if (missing.length) {
+    const err = missing.find(r => r.fullErr);
+    if (err) { $('full-status').textContent = `Could not compute the full water balance: ${err.fullErr}`; return; }
+    if (!S.model) {
+      $('full-status').textContent = 'Not available: the summary output holds no zone storages or open water buckets. Start the app with the model (python src/apps/regiobalans_app/serve.py, without --excel).';
+      return;
+    }
+    ensureFull(regs);
+    return;
+  }
+  $('full-body').hidden = false;
+  const F = fullOf(regs), { L, B, R } = fullIn(F);
+  const pv = a => rateP(sumRange(i => a[i]));
+  const [p0, p1] = period();
+  const stoV = (a, i) => fmt(a[i], baseUnit());
+  const head = perDay() ? `${unitLbl()} <span class="muted small">(÷ ${periodDays()} d)</span>` : unitLbl();
+  // tolerance: the data are rounded to 0.1 m3; allow 1 m3 per region and dekade, in the current unit
+  const tol = rateP(regs.length * (p1 - p0 + 1) * (isVol() ? 1 : 1000 / F.aLand));
+  const resCell = x => { const ok = Math.abs(x) <= tol + 1e-12;
+    return `<span class="stat ${ok ? 'ok' : 'bad'}"><span class="ico">${ok ? '✓' : '✗'}</span>${fmt(x)}</span>`; };
+  const km2 = a => `${(a / 1e6).toFixed(1)} km²`;
+  $('full-sub').innerHTML = `${regs.length === 1 ? esc(regs[0].source) : `Model runs of ${regs.length} regions`} · land ${km2(F.aLand)} computed · open water ${B.map(b => `${esc(b.klasse)} ${km2(b.area_m2)}`).join(', ') || 'none'}.
+    ${isVol() ? '' : 'mm = per m² of the computed land area (as in the rest of this tab), also for the open water.'}`;
+  document.querySelectorAll('.full-period').forEach(e => { e.textContent = periodLabel(true); });
+
+  // --- land: zone 1 and zone 2
+  const row = (k, sign, a = L[k], lbl = FB[k].label, c = FB[k].color) => { const x = pv(a);
+    return `<tr${Math.abs(x) < 1e-12 ? ' class="muted"' : ''}><td>${swatch(c)}${esc(lbl)}</td><td>${sign}${fmt(x)}</td></tr>`; };
+  const zone = (name, ins, outs, z) => {
+    const ti = sum(ins.map(k => pv(L[k]))), to = sum(outs.map(k => pv(L[k])));
+    const sb = L[`voorraad${z}_begin`][p0], se = L[`voorraad${z}_einde`][p1];
+    return `<tr class="zone"><td colspan="2">${name}</td></tr>
+      ${ins.map(k => row(k, '+')).join('')}<tr class="sum"><td>Total in</td><td>${fmt(ti)}</td></tr>
+      ${outs.map(k => row(k, '−')).join('')}<tr class="sum"><td>Total out</td><td>${fmt(to)}</td></tr>
+      <tr><td>${swatch(col('storage'))}Storage start → end <span class="muted small">(${stoLbl()})</span></td><td>${fmt(sb, baseUnit())} → ${fmt(se, baseUnit())}</td></tr>
+      <tr><td>ΔS</td><td>${sgn(se - sb)}${fmt(rateP(se - sb))}</td></tr>
+      <tr class="sum"><td>Residual (in − out − ΔS)</td><td>${resCell(pv(L[`residual_zone${z}`]))}</td></tr>`;
+  };
+  const flush = !isZero(L.doorspoeling) || !isZero(L.afvoer_spoeling_bypass);
+  $('full-land').innerHTML = `<table class="bal"><thead><tr><th>Land (${regs.length === 1 ? '' : 'all regions, '}all profiles)</th><th>${head}</th></tr></thead><tbody>
+    ${zone('Zone 1 · root zone', Z1_IN, Z1_OUT, 1)}
+    ${zone('Zone 2 · groundwater zone', Z2_IN, Z2_OUT, 2)}
+    ${flush ? `<tr class="zone"><td colspan="2">Flushing (passes the root zone)</td></tr>${row('doorspoeling', '+')}${row('afvoer_spoeling_bypass', '−')}` : ''}
+    <tr class="zone"><td colspan="2">Evapotranspiration</td></tr>
+    ${row('epot_x_kc', '', L.epot_x_kc, 'Potential crop ET (Epot × Kc)', col('epot_crop'))}${row('eta', '', L.eta)}
+    ${row('tekort_vocht', '', L.tekort_vocht, 'ET deficit: no water left in the root zone', col('deficit'))}
+    </tbody></table>`;
+
+  // --- open water: one column per bucket
+  const bRow = (k, sign) => `<tr${B.every(b => Math.abs(pv(b.s[k])) < 1e-12) ? ' class="muted"' : ''}><td>${swatch(FOW[k].color)}${esc(FOW[k].label)}</td>${B.map(b => `<td>${sign}${fmt(pv(b.s[k]))}</td>`).join('')}</tr>`;
+  const bSum = (ks, lbl) => `<tr class="sum"><td>${lbl}</td>${B.map(b => `<td>${fmt(sum(ks.map(k => pv(b.s[k]))))}</td>`).join('')}</tr>`;
+  $('full-ow').innerHTML = !B.length ? '<p class="muted">No open water in this region.</p>'
+    : `<table class="bal"><thead><tr><th>Open water (${head})</th>${B.map(b => `<th>${esc(b.klasse)}<div class="muted small">${km2(b.area_m2)}</div></th>`).join('')}</tr></thead><tbody>
+    ${FOW_IN.map(k => bRow(k, '+')).join('')}${bSum(FOW_IN, 'Total in')}
+    ${FOW_OUT.map(k => bRow(k, '−')).join('')}${bSum(FOW_OUT, 'Total out')}
+    <tr><td>${swatch(col('storage'))}Storage start → end <span class="muted small">(${stoLbl()})</span></td>${B.map(b => `<td>${stoV(b.s.voorraad_begin, p0)} → ${stoV(b.s.voorraad_eind, p1)}</td>`).join('')}</tr>
+    <tr class="sum"><td>Residual (in − out − ΔS)</td>${B.map(b => `<td>${resCell(pv(b.s.residual))}</td>`).join('')}</tr>
+    <tr><td class="muted" style="white-space:normal">Shortage the bucket could not deliver: from outside the region directly to the land (not through the bucket)</td>${B.map(b => `<td class="muted">${fmt(pv(b.s.extern_direct))}</td>`).join('')}</tr>
+    <tr><td class="muted">Potential open water evaporation</td>${B.map(b => `<td class="muted">${fmt(pv(b.s.verdamping_pot))}</td>`).join('')}</tr>
+    </tbody></table>
+    <div class="muted small">The peilbeheerd bucket keeps a constant level: the inlet makes up what it lacks. The niet peilbeheerd bucket has storage; what it cannot deliver comes from outside the region directly.</div>`;
+
+  // --- the region as a whole
+  const ins = Object.entries(R.in).filter(([k, t]) => k !== 'doorspoeling' || flush).map(([, t]) => t), outs = Object.values(R.out);
+  const rr = (t, sign) => { const x = pv(t.v); return `<tr${Math.abs(x) < 1e-12 ? ' class="muted"' : ''}><td>${swatch(t.color)}${esc(t.label)}</td><td>${sign}${fmt(x)}</td></tr>`; };
+  const dl = pv(R.dsLand), dw = pv(R.dsOw);
+  const toLand = sum(B.map(b => pv(b.s.onttrekking_land) + pv(b.s.extern_direct)));
+  $('full-region').innerHTML = `<table class="bal"><thead><tr><th>Whole region: land + open water</th><th>${head}</th></tr></thead><tbody>
+    <tr class="zone"><td colspan="2">In from outside the region</td></tr>${ins.map(t => rr(t, '+')).join('')}
+    <tr class="sum"><td>Total in</td><td>${fmt(sum(ins.map(t => pv(t.v))))}</td></tr>
+    <tr class="zone"><td colspan="2">Out of the region</td></tr>${outs.map(t => rr(t, '−')).join('')}
+    <tr class="sum"><td>Total out</td><td>${fmt(sum(outs.map(t => pv(t.v))))}</td></tr>
+    <tr class="zone"><td colspan="2">Storage change</td></tr>
+    <tr><td>ΔS land (zone 1 + zone 2)</td><td>${sgn(dl)}${fmt(dl)}</td></tr>
+    <tr><td>ΔS open water</td><td>${sgn(dw)}${fmt(dw)}</td></tr>
+    <tr class="sum"><td>Residual (in − out − ΔS)</td><td>${resCell(pv(R.res))}</td></tr>
+    <tr class="zone"><td colspan="2">Within the region <span class="muted small">(not in the region balance)</span></td></tr>
+    <tr><td>${swatch(col('overstort2'))}Land → open water <span class="muted small">overflow zone 2 + flushing bypass</span></td><td>${fmt(pv(L.water_afgevoerd))}</td></tr>
+    <tr><td>${swatch(col('aanvoer_opp'))}Surface water → land <span class="muted small">sprinkling sw + peil</span></td><td>${fmt(toLand)}</td></tr>
+    </tbody></table>`;
+
+  // --- charts
+  const act = a => !isZero(a);
+  const ser = (lbl, c, a) => ({ label: lbl, color: c, values: toChart(a) });
+  const zoneChart = (id, ins, outs, z) => {
+    const ai = ins.filter(k => act(L[k])), ao = outs.filter(k => act(L[k]));
+    const ds = L[`voorraad${z}_einde`].map((x, i) => x - L[`voorraad${z}_begin`][i]);
+    const dsS = { label: S.cum ? 'ΔS since 1 January' : 'ΔS', color: 'var(--c-ds)', values: toChart(ds) };
+    legend(`lg-${id}`, [...ai.map(k => ({ label: `+ ${FB[k].label}`, color: FB[k].color })), ...ao.map(k => ({ label: `− ${FB[k].label}`, color: FB[k].color })),
+      { label: dsS.label, color: dsS.color, kind: 'dot' }], [...ins, ...outs].filter(k => !act(L[k])).map(k => FB[k].label));
+    timeChart($(`ch-${id}`), { pos: ai.map(k => ser(FB[k].label, FB[k].color, L[k])), neg: ao.map(k => ser(FB[k].label, FB[k].color, L[k])), dots: [dsS], height: 240 });
+  };
+  zoneChart('z1', Z1_IN, Z1_OUT, 1);
+  zoneChart('z2', Z2_IN, Z2_OUT, 2);
+  const ri = ins.filter(t => act(t.v)), ro = outs.filter(t => act(t.v));
+  const dsR = { label: S.cum ? 'ΔS land + open water since 1 January' : 'ΔS land + open water', color: 'var(--c-ds)', values: toChart(R.dsLand.map((x, i) => x + R.dsOw[i])) };
+  legend('lg-freg', [...ri.map(t => ({ label: `+ ${t.label}`, color: t.color })), ...ro.map(t => ({ label: `− ${t.label}`, color: t.color })), { label: dsR.label, color: dsR.color, kind: 'dot' }]);
+  timeChart($('ch-freg'), { pos: ri.map(t => ser(t.label, t.color, t.v)), neg: ro.map(t => ser(t.label, t.color, t.v)), dots: [dsR], height: 260 });
+  const sto = [
+    { label: 'Zone 1 · root zone', color: col('zone1'), values: L.voorraad1_einde },
+    { label: 'Zone 2 · groundwater zone', color: col('zone2'), values: L.voorraad2_einde },
+    ...B.filter(b => b.area_m2 > 0).map(b => ({ label: `Open water ${b.klasse}`, color: col('ow_evap'), values: b.s.voorraad_eind, dash: b.klasse === 'peilbeheerd' })),
+  ];
+  legend('lg-fsto', sto.map(s => ({ label: s.label, color: s.color, kind: s.dash ? 'ln dash' : 'ln' })));
+  timeChart($('ch-fsto'), { lines: sto, height: 240, state: true, tipFmt: fmtS, zero: true });
 }
 
 /* ------------------------------------------------- comparison with LHM demand */
@@ -1261,6 +1484,7 @@ async function runScenario() {
   try {
     const d = await api('scenario', body);
     S.chg.result = d; S.chg.ranKey = JSON.stringify(body); S.chg.error = null;
+    d.scenario.req = body;   // to ask for its full water balance
     S.chg.preview = { wide: d.wide, notes: d.notes };
     // the scenario is also shown in the Region, Compare and Profiles tabs (scenario selector)
     S.data.regions = [...S.data.regions.filter(r => r.scenario !== d.scenario.scenario), d.scenario].sort(regionOrder);
@@ -1417,6 +1641,7 @@ function stopPlay() {
 }
 function wireControls() {
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  $('full-btn').onclick = () => { S.full = !S.full; safe('full balance', renderFull); };
   seg('unit-seg', 'unit', u => { S.unit = u; S.views = {}; renderAll(); });
   seg('cum-seg', 'cum', c => { S.cum = c === '1'; if (S.year) { S.year = false; $('year-mode').checked = false; } renderAll(); });
   $('dekade').oninput = e => { stopPlay(); setDek(+e.target.value); };

@@ -4,6 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "analyze"))
@@ -117,6 +118,23 @@ class TestScenarioRun(unittest.TestCase):
         self.assertAlmostEqual(self.total(self.scen, "extern") - self.total(self.base, "extern"), -21.5, delta=0.3)
         self.assertLess(self.total(self.scen, "aanvoer_peil"), self.total(self.base, "aanvoer_peil"))
 
+
+    def test_full_balance_closes(self):
+        for e in (self.base, self.scen):
+            f = e["full"]
+            L = {k: np.array(v) for k, v in f["land"].items()}
+            self.assertLess(abs(L["residual_zone1"]).max(), 1.0)
+            self.assertLess(abs(L["residual_zone2"]).max(), 1.0)
+            ow = lambda k: sum(np.array(b["series"][k]) for b in f["buckets"])  # noqa: E731
+            for b in f["buckets"]:
+                self.assertLess(max(abs(x) for x in b["series"]["residual"]), 1.0)
+            din = L["neerslag"] + ow("neerslag") + L["kwel"] + ow("kwel") + L["aanvoer_gw"] + L["doorspoeling"] + ow("extern")
+            dout = L["eta"] + ow("verdamping") + L["wegzijging"] + ow("wegzijging") + ow("afvoer")
+            ds = (L["voorraad1_einde"] + L["voorraad2_einde"] - L["voorraad1_begin"] - L["voorraad2_begin"]
+                  + ow("voorraad_eind") - ow("voorraad_begin"))
+            self.assertLess(abs(din - dout - ds).max(), 2.0)                       # m3 per dekade (rounding)
+            self.assertAlmostEqual(ow("extern").sum() / 1e6, self.total(e, "extern"), places=2)
+            self.assertAlmostEqual(f["area_land_m2"], e["area_m2"], delta=1)
 
 if __name__ == "__main__":
     unittest.main()

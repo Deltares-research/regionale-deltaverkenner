@@ -142,6 +142,11 @@ The map of the deelregio's is `ZW_deelregios.shp` from the DPZW project
   The summary has no storages: the storage change of the soil column (root zone + groundwater zone)
   closes the balance, ΔS = P + irrigation (sw + gw) + peil + kwel − ETa − discharge − |wegzijging|
   (verified against the full output, `tests/test_regiobalans.py`).
+  **Show full water balance** (on request) adds what the summary leaves out: the root zone (zone 1) and the
+  groundwater zone (zone 2) separately, with percolation, capillary rise, overflow to the open water and the storages;
+  the open water per bucket (peilbeheerd, niet peilbeheerd) with its storage; and the whole region (land + open
+  water) with its exchange with outside the region, each with a closure check, plus charts per dekade. The server
+  keeps it with each model run and sends it when asked (`POST api/full`); the offline build includes it.
 - **Compare regions**: any term for all regions, plus a table of all terms (CSV download), and the demand of the
   model and of LHM side by side per deelregio (2018 only).
 - **Profiles**: supply and discharge per profile (soil type × land use × management), grouped by land use and management.

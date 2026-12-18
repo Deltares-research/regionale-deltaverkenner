@@ -163,6 +163,31 @@
           </div>
         </div>
 
+        <div class="card" id="full-card">
+          <div class="card-h"><h3>Full water balance: root zone, groundwater zone and open water · <span class="full-period"></span></h3>
+            <button class="btn" id="full-btn" type="button">Show full water balance</button></div>
+          <div class="muted small">The balance above is the summary of the model. The full balance splits the soil column into the
+            root zone (zone 1) and the groundwater zone (zone 2), with their storages, and adds the open water buckets; it is
+            computed by the model on request.</div>
+          <div class="muted" id="full-status" role="status"></div>
+          <div id="full-body" hidden>
+            <div class="muted small" id="full-sub"></div>
+            <div class="grid-3">
+              <div id="full-land"></div>
+              <div><div id="full-ow"></div></div>
+              <div id="full-region"></div>
+            </div>
+            <div class="grid-2">
+              <div><div class="card-h"><h4>Zone 1 · root zone <span class="per-lbl"></span>: in up, out down; dot = ΔS</h4><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z1"></div><div class="chart" id="ch-z1"></div></div>
+              <div><div class="card-h"><h4>Zone 2 · groundwater zone <span class="per-lbl"></span>: in up, out down; dot = ΔS</h4><span class="muted unit-lbl"></span></div><div class="legend" id="lg-z2"></div><div class="chart" id="ch-z2"></div></div>
+            </div>
+            <div class="grid-2">
+              <div><div class="card-h"><h4>Whole region <span class="per-lbl"></span>: in from outside up, out down; dot = ΔS</h4><span class="muted unit-lbl"></span></div><div class="legend" id="lg-freg"></div><div class="chart" id="ch-freg"></div></div>
+              <div><div class="card-h"><h4>Storage at the end of the dekade</h4><span class="muted sto-lbl"></span></div><div class="legend" id="lg-fsto"></div><div class="chart" id="ch-fsto"></div></div>
+            </div>
+          </div>
+        </div>
+
         <div class="card"><div class="card-h"><h3>Soil column fluxes <span class="per-lbl"></span>: inputs up, outputs down; dot = storage change ΔS</h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-bal"></div><div class="chart" id="ch-bal"></div></div>
         <div class="grid-2">
           <div class="card"><div class="card-h"><h3>Water demand by source <span class="per-lbl"></span></h3><span class="muted unit-lbl"></span></div><div class="legend" id="lg-dem"></div><div class="chart" id="ch-dem"></div></div>

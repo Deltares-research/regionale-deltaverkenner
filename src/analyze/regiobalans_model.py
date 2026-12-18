@@ -267,13 +267,64 @@ def summary(u, year: int) -> dict:
     }
 
 
+# full balance: land series summed over the profiles (m3 per dekade), from the long table of the model
+FULL_LAND = ["neerslag", "epot_x_kc", "eta", "tekort_vocht", "kwel", "wegzijging", "percolatie",
+             "capillaire_opstijging", "beregening", "aanvoer_opp", "aanvoer_gw", "doorspoeling",
+             "afvoer_spoeling_bypass", "aanvoer_peil", "overstort2", "water_afgevoerd"]
+FULL_STATES = ["voorraad1_begin", "voorraad1_einde", "voorraad2_begin", "voorraad2_einde"]
+FULL_OW = ["neerslag", "kwel", "instroom_land", "extern", "verdamping", "wegzijging", "onttrekking_land", "afvoer",
+           "verdamping_pot", "voorraad_begin", "voorraad_eind"]
+
+
+def full_balance(u) -> dict:
+    """The full water balance of a region (m3 per dekade): root zone (zone 1) and groundwater zone (zone 2) of all
+    profiles together, with storages, and the open water buckets. Wegzijging of the land is stored positive here.
+    Residuals per zone (waterbalance.ZONE1_TERMS / ZONE2_TERMS) and per bucket (waterbalance.ow_residual)."""
+    df, _, ow, _ = wm.model_frame(u)
+    idx = range(1, rb.N_DEKADE + 1)
+    g = df.groupby("dekade")[[f"{c}_m3" for c in FULL_LAND + FULL_STATES]].sum().reindex(idx, fill_value=0.0)
+    land = {c: g[f"{c}_m3"].to_numpy(float) for c in FULL_LAND + FULL_STATES}
+    land["wegzijging"] = -land["wegzijging"]
+    res = wm.waterbalance.zone_residuals(df).assign(dekade=df.dekade, a=df.oppervlak_m2 / 1000)
+    rr = res.assign(r1=res.rest_zone1_mm * res.a, r2=res.rest_zone2_mm * res.a).groupby("dekade")[["r1", "r2"]].sum()
+    rr = rr.reindex(idx, fill_value=0.0)
+    land["residual_zone1"], land["residual_zone2"] = rr.r1.to_numpy(float), rr.r2.to_numpy(float)
+    buckets = []
+    if ow is not None:
+        ow = ow.assign(residual=wm.waterbalance.ow_residual(ow))
+        for klasse in wm.waterbalance.OW_KLASSEN:
+            b = ow[ow.klasse == klasse].set_index("dekade").reindex(idx)
+            if b.empty or b.oppervlak_m2.isna().all():
+                continue
+            area = float(b.oppervlak_m2.iloc[0])
+            buckets.append({"klasse": klasse, "area_m2": area,
+                            "extern_direct": bool(klasse != "peilbeheerd" or area <= 0),
+                            "series": {c: b[f"{c}_m3"].fillna(0.0).to_numpy(float) for c in FULL_OW}
+                            | {"residual": b.residual.fillna(0.0).to_numpy(float)}})
+    return {"area_land_m2": float(u.profielen["area_m2"].sum()), "land": land, "buckets": buckets}
+
+
+def full_json(full: dict) -> dict:
+    """``full_balance`` with rounded lists (m3), for the app."""
+    r = lambda a: [round(float(x), 1) for x in a]  # noqa: E731
+    return {"area_land_m2": full["area_land_m2"], "land": {k: r(v) for k, v in full["land"].items()},
+            "buckets": [{**b, "series": {k: r(v) for k, v in b["series"].items()}} for b in full["buckets"]]}
+
+
 def run_entry(regio: str, jaar: int | None = None, afregeling: bool | None = None,
               rows: pd.DataFrame | None = None, name: str = "baseline") -> dict:
-    """Run the model for one region (baseline, or the scenario ``rows``) -> app entry (regiobalans.region_entry)."""
+    """Run the model for one region (baseline, or the scenario ``rows``) -> app entry (regiobalans.region_entry),
+    with the full water balance under ``full`` (the server sends it only on request)."""
     df = None if rows is None else scenario_frame(regio, rows, name)
     u = wm.run(regio, jaar, afregeling, landgebruik_df=df, scenario=name if rows is not None else wm.SCENARIO)
     year = wm.TEMPLATE_YEAR if jaar is None else int(jaar)
-    return rb.region_entry(summary(u, year), region_names(), year=year)
+    entry = rb.region_entry(summary(u, year), region_names(), year=year)
+    entry["full"] = full_json(full_balance(u))
+    return entry
+
+
+def without_full(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if k != "full"}
 
 
 def header(year: int) -> dict:
