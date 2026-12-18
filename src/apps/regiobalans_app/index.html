@@ -14,7 +14,13 @@
       <span class="sub" id="dataset-meta"></span>
     </div>
     <label class="ctl">Scenario
-      <select id="scenario"></select>
+      <select id="scenario" title="Land use shown in the Region, Compare and Profiles tabs: the baseline, or the scenario of the Land use change tab (only its region)"></select>
+    </label>
+    <label class="ctl model-only" hidden>Weather year
+      <select id="run-year" title="Weather and seepage series the model runs with: the 2018 series of the input template, or a year from meteo.xlsx (1970-2022, deelregio's only)"></select>
+    </label>
+    <label class="chk model-only" hidden title="Calibration per region (afregeling_v1_LHM2018.xlsx): capillary rise factor, target level, resistance open water - zone 2">
+      <input type="checkbox" id="run-afr"> Calibration
     </label>
     <div class="seg" id="unit-seg" role="radiogroup" aria-label="Units">
       <button data-unit="mm" class="on" role="radio" aria-checked="true" title="mm over the computed area of the region">mm</button>
@@ -27,6 +33,7 @@
   </header>
 
   <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="change" class="model-only" hidden>Land use change</button>
     <button role="tab" data-tab="region" class="on">Region</button>
     <button role="tab" data-tab="compare">Compare regions</button>
     <button role="tab" data-tab="profiles">Profiles</button>
@@ -56,6 +63,77 @@
         </div>
         <label class="chk"><input type="checkbox" id="year-mode" checked> Whole year</label>
       </div>
+
+      <!-- ============ LAND USE CHANGE ============ -->
+      <section id="tab-change" class="tab">
+        <div class="title-row">
+          <h2 id="chg-title">Land use change</h2>
+          <div class="muted" id="chg-sub"></div>
+        </div>
+        <div id="chg-none" class="card" hidden></div>
+        <div id="chg-body">
+          <div class="grid-2 wide-left">
+            <div class="card">
+              <div class="card-h"><h3>Changes</h3>
+                <span><button class="btn" id="chg-add">+ Add change</button>
+                  <button class="btn primary" id="chg-run">Run baseline and scenario</button></span></div>
+              <div id="chg-list"></div>
+              <div id="chg-notes" class="notes"></div>
+              <details class="small muted help">
+                <summary>How changes work</summary>
+                <p>Each change moves a share of the <b>baseline</b> area of one land use to another, on one soil type or on all
+                  soil types of the region (the area per soil type stays the same). Changes are applied in order; when earlier
+                  changes already took the area, less is moved (a note says so).</p>
+                <p><b>Management of the moved area</b>, i.e. sprinkling (from surface water or groundwater) and level
+                  management (<i>peil</i>):</p>
+                <ul>
+                  <li><b>Like the new land use</b> (implicit): the current shares of the new land use in this region, on the
+                    same soil type (else on all soil types). The line under the change shows them.</li>
+                  <li><b>Keep current</b>: the area keeps its sprinkling and level management.</li>
+                  <li><b>Set explicitly</b>: the share sprinkled, the share of that from groundwater, and the share with level
+                    management. They start at the current shares of the new land use.</li>
+                </ul>
+                <p>To change only the management, choose the same land use twice, e.g. <i>Gras → Gras, 50%, set explicitly:
+                  sprinkled 0%</i>. Open water and the excluded land uses (paved/bare, glasshouses) are never sprinkled.
+                  Moving land to or from level management moves its discharge and supply to the other open water bucket.</p>
+              </details>
+            </div>
+            <div class="card">
+              <div class="card-h"><h3>Land use and management</h3>
+                <label class="ctl inline small">Soil type <select id="lu-soil"></select></label></div>
+              <div id="lu-table" class="scroll-x"></div>
+              <div class="muted small">Area in km²; sprinkled and level management as % of the area of the land use.
+                The scenario columns follow the changes (before running).</div>
+            </div>
+          </div>
+
+          <div id="chg-results">
+            <div id="chg-stale" class="est-note" hidden></div>
+            <div class="grid-2 wide-left">
+              <div class="card">
+                <div class="card-h"><h3>Effect on the water demand · <span class="prd-lbl"></span></h3><span class="muted chg-unit"></span></div>
+                <div id="eff-table"></div>
+                <div class="muted small">Volumes for the region (the computed area can change when land moves to or from open water
+                  or the excluded land uses). <i>Inlet from outside the region</i> is what the region asks from the main water system:
+                  the inlet that keeps the level of the peilbeheerd open water, plus the supply the niet peilbeheerd open water
+                  could not deliver.</div>
+              </div>
+              <div class="card">
+                <div class="card-h"><h3>Change in supply by land use · <span class="prd-lbl"></span></h3><span class="muted chg-unit"></span></div>
+                <div id="ch-eff-lu"></div>
+                <div class="muted small">Scenario − baseline of the supply to the land (sprinkling from surface water and groundwater
+                  plus level management supply), per land use.</div>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="card"><div class="card-h"><h3>Demand on surface water <span class="per-lbl"></span>: scenario bars, baseline line</h3><span class="muted chg-unit"></span></div>
+                <div class="legend" id="lg-eff-dem"></div><div class="chart" id="ch-eff-dem"></div></div>
+              <div class="card"><div class="card-h"><h3>Change (scenario − baseline) <span class="per-lbl"></span></h3><span class="muted chg-unit"></span></div>
+                <div class="legend" id="lg-eff-d"></div><div class="chart" id="ch-eff-d"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- ============ REGION ============ -->
       <section id="tab-region" class="tab on">

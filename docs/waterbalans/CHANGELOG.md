@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## Regionale balans: landgebruiksverandering (18 december 2026)
+
+- De app regionale waterbalans (`src/apps/regiobalans_app`) draait het model nu zelf voor alle deelregio's, via `src/analyze/regiobalans_model.py`: meteojaar en afregeling zijn in de app te kiezen. Het open water komt uit het model in plaats van de voorlopige schatting (10% van het oppervlak); die schatting blijft alleen in de Excel-route (`serve.py --excel`).
+- Nieuw tabblad Land use change: verplaats een deel van een landgebruik naar een ander landgebruik, per bodemtype of overal, en vergelijk het scenario met de basis (beregening uit oppervlaktewater, peilbeheer, open water, inlaat van buiten de regio, afvoer, ETa). Het beheer van het verplaatste oppervlak volgt impliciet het huidige aandeel beregening en peilbeheer van het nieuwe landgebruik in de regio, blijft gelijk, of wordt expliciet opgegeven (% beregend, % daarvan uit grondwater, % peilbeheer). Met hetzelfde landgebruik als bron en doel verandert alleen het beheer. Het oppervlak per bodemtype blijft gelijk; rekenregels van het model ongewijzigd.
+- `build_standalone.py` rekent de basis van alle regio's met het model door (`--year`, `--no-afregeling`; `--excel` voor de oude route).
+
 ## Waterbalans-inspector rekent zelf (18 december 2026)
 
 - De waterbalans-inspector (`src/apps/waterbalance_app`) draait het model nu zelf via `src/analyze/waterbalance_model.py`: regio, meteojaar (2018 uit het sjabloon of 1970-2022 uit `meteo.xlsx`) en afregeling aan/uit zijn in de app te kiezen. De Excel-uitvoer is niet meer nodig (nog wel te gebruiken met `serve.py --excel`). Rekenregels van het model ongewijzigd.

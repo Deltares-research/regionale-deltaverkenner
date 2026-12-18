@@ -1,7 +1,10 @@
 'use strict';
 /* Regional water balance - static app, no dependencies.
-   Data: data/5-visualization/regiobalans/regiobalans.json, written by src/analyze/regiobalans.py from the
-   summary output (uitvoer_<scenario>_<Deelregio>.xlsx) and the map of the deelregios (ZW_deelregios.shp). */
+   Model mode (served by serve.py): the server runs the model (api/regions, api/scenario; src/analyze/regiobalans_model.py)
+   and the Land use change tab builds and runs land use scenarios.
+   Otherwise: data/5-visualization/regiobalans/regiobalans.json (or the data embedded by build_standalone.py), written by
+   src/analyze/regiobalans.py from the summary output (uitvoer_<scenario>_<Deelregio>.xlsx), with the map of the
+   deelregios (ZW_deelregios.shp). */
 
 const DATA_URL = new URLSearchParams(location.search).get('data') || '../../../data/5-visualization/regiobalans/regiobalans.json';
 const ND = 36;
@@ -42,6 +45,9 @@ const FLUX = {
   ow_demand: { label: 'Level management demand for open water evaporation, max(0, E − P) (prelim. estimate)', short: 'Open water demand*', est: true },
   sw_net: { label: 'Net discharge incl. open water, discharge + P − E − supply (prelim. estimate)', short: 'Net discharge incl. open water*', signed: true, est: true },
   ds: { label: 'Storage change soil column (ΔS = in − out)', short: 'ΔS', signed: true },
+  // model runs only: the open water of the region (two buckets)
+  extern: { label: 'Inlet from outside the region (extern)', short: 'Inlet from outside', note: 'Inlet that keeps the level of the peilbeheerd open water, plus the supply the niet peilbeheerd open water could not deliver.' },
+  afvoer_regio: { label: 'Discharge out of the region (after the open water)', short: 'Out of region' },
   // LHM 4.3.3 water demand of the deelregio (reference, exporter: lhm.py); only the demand (vraag) is compared
   lhm_beregening: { label: 'LHM demand: sprinkling (vraag_beregening)', short: 'LHM sprinkling', col: 'LHM vraag_beregening', note: 'Sprinkling from surface water; LHM sprinkling from groundwater is not a surface water demand.' },
   lhm_peilbeheer: { label: 'LHM demand: level management (vraag_peilbeheer, net)', short: 'LHM level management', col: 'LHM vraag_peilbeheer', signed: true, note: 'Net term: negative in dekaden with a surplus.' },
@@ -72,7 +78,7 @@ const fshort = k => FLUX[k]?.short ?? fname(k);
 const isEst = k => !!FLUX[k]?.est;
 const owNote = () => S.data?.open_water?.note ?? 'Open water terms: preliminary estimate, not model output.';
 /* quantities for the map and the compare tab */
-const QUANT = ['sw_supply', 'supply', 'ow_demand', 'ow_evap', 'sw_net', 'aanvoer_peil', 'aanvoer_opp', 'aanvoer_gw', 'afvoer', 'afvoer_net', 'ds', 'deficit',
+const QUANT = ['sw_supply', 'extern', 'afvoer_regio', 'supply', 'ow_demand', 'ow_evap', 'sw_net', 'aanvoer_peil', 'aanvoer_opp', 'aanvoer_gw', 'afvoer', 'afvoer_net', 'ds', 'deficit',
   'eact', 'epot_crop', 'prec', 'kwel', 'wegz',
   'lhm_totaal', 'lhm_beregening', 'lhm_peilbeheer', 'lhm_doorspoeling', 'rdv_totaal', 'dif_totaal', 'dif_beregening', 'dif_peilbeheer'];
 
@@ -80,7 +86,12 @@ const S = {
   data: null, scen: null, regions: [], unit: 'mm', sel: ALL, dek: 19, year: true, cum: false, tab: 'region', timer: null,
   mapVar: 'sw_supply', cmpVar: 'sw_supply', lhmCat: 'totaal', filters: { bodemtype: '', landgebruik: '', beheer: '' }, prof: null,
   sortCmp: { k: null, dir: -1 }, sortProf: { k: 'supply', dir: -1 },
+  model: null, loadingAll: false, lu: {}, luSoil: '',
+  chg: { list: [], preview: null, result: null, ranKey: null, error: null, busy: false },
 };
+/* a region's key: its number for a deelregio, else its name (Kampereiland) */
+const rkey = r => r.nummer ?? r.regio;
+const parseKey = x => /^\d+$/.test(String(x)) ? +x : x;
 const $ = id => document.getElementById(id);
 const sum = a => a.reduce((x, y) => x + y, 0);
 
@@ -94,6 +105,8 @@ async function getData() {
 }
 
 async function init() {
+  S.model = await getOptions();
+  if (S.model) return initModel();
   try {
     S.data = await getData();
   } catch (e) {
@@ -103,33 +116,64 @@ async function init() {
     return;
   }
   setYear(S.data.year ?? 2018);
-  const scens = [...new Set(S.data.regions.map(r => r.scenario))];
-  $('scenario').innerHTML = scens.map(s => `<option>${esc(s)}</option>`).join('');
+  const scens = fillScenarios();
   $('scenario').onchange = () => setScenario($('scenario').value);
-  const opts = QUANT.map(k => `<option value="${k}">${esc(fshort(k))}</option>`).join('');
-  $('map-var').innerHTML = opts; $('map-var').value = S.mapVar;
-  $('ow-note').innerHTML = `<span class="ico">⚠</span><b>Open water is a preliminary estimate</b> (marked * and dashed): ${esc(owNote())} Not model output; to be replaced by the model results.`;
-  $('ow-pill').title = owNote();
-  $('cmp-var').innerHTML = opts; $('cmp-var').value = S.cmpVar;
+  setupData();
   wireControls();
   const h = location.hash.slice(1);
-  if (['region', 'compare', 'profiles', 'checks'].includes(h)) setTab(h, false);
+  if (['region', 'compare', 'profiles', 'checks'].includes(h)) setTab(h, false);   // (static data: no change tab)
   // optional URL parameters: ?scenario=baseline&regio=17&unit=m3
   const q = new URLSearchParams(location.search);
   const sc = scens.includes(q.get('scenario')) ? q.get('scenario') : scens[0];
   $('scenario').value = sc;
-  if (q.get('regio')) S.sel = +q.get('regio');
+  if (q.get('regio')) S.sel = parseKey(q.get('regio'));
   if (['mm', 'mmd', 'm3', 'm3s'].includes(q.get('unit'))) $('unit-seg').querySelector(`[data-unit="${q.get('unit')}"]`).click();
   setScenario(sc);
+}
+
+/* scenario options from the data; returns them */
+function fillScenarios() {
+  const scens = [...new Set(S.data.regions.map(r => r.scenario))];
+  const cur = $('scenario').value;
+  $('scenario').innerHTML = scens.map(s => `<option>${esc(s)}</option>`).join('');
+  if (scens.includes(cur)) $('scenario').value = cur;
+  return scens;
+}
+/* after (re)loading data: open water labels, map and compare quantities */
+function setupData() {
+  setOwMode(S.data.open_water?.estimate !== false);
+  const opts = QUANT.filter(k => S.data.open_water?.estimate === false || !['extern', 'afvoer_regio'].includes(k))
+    .map(k => `<option value="${k}">${esc(fshort(k))}</option>`).join('');
+  $('map-var').innerHTML = opts; $('map-var').value = S.mapVar;
+  $('cmp-var').innerHTML = opts; $('cmp-var').value = S.cmpVar;
+  $('ow-note').innerHTML = `<span class="ico">⚠</span><b>Open water is a preliminary estimate</b> (marked * and dashed): ${esc(owNote())} Not model output; to be replaced by the model results.`;
+  $('ow-pill').title = owNote();
+}
+/* The open water terms are a provisional estimate in the exported Excel output, model results in model mode. */
+function setOwMode(est) {
+  for (const f of Object.values(FLUX)) {
+    if (f._label === undefined) { f._label = f.label; f._short = f.short; f._est = !!f.est; }
+    f.est = est && f._est;
+    f.label = est ? f._label : f._label.replace(/ \((open water )?prelim\. estimate\)/, '');
+    if (f._short !== undefined) f.short = est ? f._short : f._short.replace('*', '');
+  }
+  if (!est) {
+    FLUX.ow_demand.label = 'Open water deficit, max(0, E + wegzijging − P − kwel) per dekade';
+    FLUX.ow_demand.short = 'Open water deficit';
+    FLUX.ow_evap.label = 'Open water evaporation';
+    FLUX.ow_prec.label = 'Precipitation on open water';
+  }
+  $('ow-pill').hidden = !est;
+  $('ow-note').hidden = !est;
 }
 
 function setScenario(sc) {
   S.scen = sc;
   S.regions = S.data.regions.filter(r => r.scenario === sc);
   S.views = {};
-  if (S.sel !== ALL && !S.regions.some(r => r.nummer === S.sel)) S.sel = ALL;
+  if (S.sel !== ALL && !S.regions.some(r => rkey(r) === S.sel) && S.tab !== 'change') S.sel = ALL;
   const np = sum(S.regions.map(r => r.n_profiles)), A = sum(S.regions.map(r => r.area_m2));
-  $('dataset-meta').textContent = `scenario ${sc} · ${S.data.year ?? 2018} · ${S.regions.length} deelregio's · ${np} profiles · ${fmtKm2(A)} computed`;
+  $('dataset-meta').textContent = `${S.model ? `model run ${S.data.year} · calibration ${$('run-afr').checked ? 'on' : 'off'} · ` : ''}scenario ${sc} · ${S.data.year ?? 2018} · ${S.regions.length} region${S.regions.length === 1 ? '' : 's'}${S.loadingAll ? ' (computing the others…)' : ''} · ${np} profiles · ${fmtKm2(A)} computed`;
   const nFail = sum(S.regions.map(r => r.checks.filter(c => !c.ok).length));
   $('global-status').className = `status-pill ${nFail ? 'bad' : 'ok'}`;
   $('global-status').innerHTML = `<span class="ico">${nFail ? '✗' : '✓'}</span>${nFail ? `${nFail} check(s) failed` : 'All consistency checks pass'}`;
@@ -138,12 +182,12 @@ function setScenario(sc) {
   renderAll();
 }
 
-const regionsOf = sel => sel === ALL ? S.regions : S.regions.filter(r => r.nummer === sel);
+const regionsOf = sel => sel === ALL ? S.regions : S.regions.filter(r => rkey(r) === sel);
 const regionName = r => `${r.nummer ?? ''} · ${r.naam}`;
 
 /** Aggregate regions: area-weighted mean over the computed area (mm) or sum (m3). */
 function buildView(regs, unit = S.unit) {
-  const key = (regs.length === 1 ? regs[0].nummer : regs.map(r => r.nummer).join(',')) + '|' + (volUnit(unit) ? 'm3' : 'mm');
+  const key = regs.map(r => `${r.scenario}:${rkey(r)}`).join(',') + '|' + (volUnit(unit) ? 'm3' : 'mm');
   if (S.views[key]) return S.views[key];
   const A = sum(regs.map(r => r.area_m2));
   const v = { area: A, n: regs.length, s: {} };
@@ -159,7 +203,7 @@ function buildView(regs, unit = S.unit) {
   s.sw_supply = map(i => s.aanvoer_opp[i] + s.aanvoer_peil[i]);
   s.supply = map(i => s.sw_supply[i] + s.aanvoer_gw[i]);
   s.afvoer_net = map(i => s.afvoer[i] - s.sw_supply[i]);
-  for (const k of ['ow_prec', 'ow_evap', 'ow_demand']) if (!s[k]) s[k] = new Array(ND).fill(0);
+  for (const k of ['ow_prec', 'ow_evap', 'ow_demand', 'extern', 'afvoer_regio']) if (!s[k]) s[k] = new Array(ND).fill(0);
   s.sw_net = map(i => s.afvoer_net[i] + s.ow_prec[i] - s.ow_evap[i]);
   s.ds = map(i => sum(IN.map(k => s[k][i])) - sum(OUT.map(k => s[k][i])));
   // comparison with the LHM demand
@@ -428,11 +472,12 @@ function colorScale(vals, signed) {
 function regionValue(r, k) { return periodVal(buildView([r]), k); }
 
 function renderMap() {
+  if (!S.regions.length) return;
   const host = $('map');
   host.innerHTML = '';
   const M = S.data.map;
   const k = S.mapVar;
-  const vals = new Map(S.regions.map(r => [r.nummer, regionValue(r, k)]));
+  const vals = new Map(S.regions.map(r => [rkey(r), regionValue(r, k)]));
   const cs = colorScale([...vals.values()], !!FLUX[k].signed);
   if (M) {
     const svg = el('svg', { viewBox: `0 0 ${M.width} ${M.height}`, role: 'img', 'aria-label': `Map of the deelregio's coloured by ${fname(k)}` }, host);
@@ -445,13 +490,13 @@ function renderMap() {
         ${r ? `<div>${esc(fname(k))}: <b>${fmtU(v)}</b></div><div class="muted small">${esc(periodLabel(true))} · computed ${fmtKm2(r.area_m2)} of ${g.area_km2.toLocaleString('en-US')} km² mapped</div>`
           : '<div class="muted">No output for this region</div>'}<div class="muted small">Click to select</div>`, ev));
       p.addEventListener('mouseleave', hideTip);
-      p.addEventListener('click', () => selectRegion(S.sel === g.nummer ? ALL : g.nummer));
+      p.addEventListener('click', () => selectRegion(S.sel === g.nummer && S.tab !== 'change' ? ALL : g.nummer));
     }
     // selected outline on top
     const sel = M.regions.find(g => g.nummer === S.sel);
     if (sel) el('path', { d: sel.path, class: 'reg sel', fill: 'none', 'pointer-events': 'none' }, svg);
     for (const g of M.regions) el('text', { x: g.label[0], y: g.label[1], 'text-anchor': 'middle', 'dominant-baseline': 'middle', style: `font-size:${fs}px;stroke-width:${fs / 4}px` }, svg, g.nummer);
-    $('map-note').textContent = `${isEst(k) ? '⚠ PRELIMINARY ESTIMATE: ' : ''}${fname(k)} · ${periodLabel(true)}. Click a region to select it, again for all regions.`;
+    $('map-note').textContent = `${isEst(k) ? '⚠ PRELIMINARY ESTIMATE: ' : ''}${fname(k)} · ${periodLabel(true)}. Click a region to select it, again for all regions.${S.loadingAll ? ' Computing the other regions…' : ''}`;
   } else {
     $('map-note').textContent = 'No map: ZW_deelregios.shp was not found on export.';
   }
@@ -462,14 +507,16 @@ function renderMap() {
   // region list with the map value
   const all = buildView(S.regions);
   $('region-list').innerHTML = `<li class="agg${S.sel === ALL ? ' sel' : ''}" data-n="${ALL}"><span></span><span>All regions</span><span class="a">${fmt(periodVal(all, k))}</span></li>`
-    + S.regions.map(r => `<li class="${S.sel === r.nummer ? 'sel' : ''}" data-n="${r.nummer}" title="${esc(r.source)}">
-      <span class="n">${r.nummer}</span><span>${esc(r.naam)}</span><span class="a">${fmt(vals.get(r.nummer))}</span></li>`).join('');
-  $('region-list').querySelectorAll('li').forEach(li => li.onclick = () => selectRegion(li.dataset.n === ALL ? ALL : +li.dataset.n));
+    + S.regions.map(r => `<li class="${S.sel === rkey(r) ? 'sel' : ''}" data-n="${esc(rkey(r))}" title="${esc(r.source)}">
+      <span class="n">${r.nummer ?? ''}</span><span>${esc(r.naam)}</span><span class="a">${fmt(vals.get(rkey(r)))}</span></li>`).join('');
+  $('region-list').querySelectorAll('li').forEach(li => li.onclick = () => selectRegion(li.dataset.n === ALL ? ALL : parseKey(li.dataset.n)));
 }
 
 function selectRegion(n) {
+  if (S.tab === 'change' && n === ALL) return;   // the land use change tab works on one region
   S.sel = n; S.prof = null;
   resetFilters();
+  if (S.tab === 'change') S.chg.preview = null;
   renderAll();
 }
 
@@ -650,12 +697,17 @@ function balanceTable(v) {
     <tr><td>Supplied from it (irrigation + peil)</td><td>${fmt(sup)}</td></tr>
     ${row('afvoer')}
     <tr class="sum"><td>Net discharge (discharge − supply)</td><td>${sgn(dis - sup)}${fmt(dis - sup)}</td></tr>
-    <tr class="zone est-row"><td colspan="2" style="white-space:normal">Open water <span class="est-badge">⚠ preliminary estimate</span>
+    ${S.data.open_water?.estimate === false ? `<tr class="zone"><td colspan="2" style="white-space:normal">Open water (model)
+      <div class="muted small" style="font-weight:400">${esc(owNote())}</div></td></tr>
+    ${row('ow_prec', '+')}${row('ow_evap', '−')}${row('ow_demand')}
+    <tr class="sum"><td>${swatch(col('extern'))}${esc(fname('extern'))}</td><td>${fmt(periodVal(v, 'extern'))}</td></tr>
+    <tr class="sum"><td>${swatch(col('afvoer_regio'))}${esc(fname('afvoer_regio'))}</td><td>${fmt(periodVal(v, 'afvoer_regio'))}</td></tr>`
+    : `<tr class="zone est-row"><td colspan="2" style="white-space:normal">Open water <span class="est-badge">⚠ preliminary estimate</span>
       <div class="muted small" style="font-weight:400">${esc(owNote())}</div></td></tr>
     ${row('ow_prec', '+')}${row('ow_evap', '−')}
     <tr class="est-row"><td>Evaporation surplus E − P</td><td>${sgn(periodVal(v, 'ow_evap') - periodVal(v, 'ow_prec'))}${fmt(periodVal(v, 'ow_evap') - periodVal(v, 'ow_prec'))}</td></tr>
     <tr class="sum est-row"><td>${estSwatch(col('ow_demand'))}Demand for level management, Σ max(0, E − P) per dekade</td><td>${fmt(periodVal(v, 'ow_demand'))}</td></tr>
-    <tr class="sum est-row"><td>Net discharge incl. open water (discharge + P − E − supply)</td><td>${sgn(periodVal(v, 'sw_net'))}${fmt(periodVal(v, 'sw_net'))}</td></tr>
+    <tr class="sum est-row"><td>Net discharge incl. open water (discharge + P − E − supply)</td><td>${sgn(periodVal(v, 'sw_net'))}${fmt(periodVal(v, 'sw_net'))}</td></tr>`}
     <tr class="zone"><td colspan="2">Evapotranspiration</td></tr>
     ${row('epot')}${row('epot_crop')}${row('eact')}
     <tr class="sum"><td>${swatch(col('deficit'))}ET deficit (Epot × Kc − ETa)</td><td>${fmt(pot - eta)}</td></tr>
@@ -673,7 +725,7 @@ function renderRegion() {
     $('region-sub').textContent = `${fmtKm2(v.area)} computed · ${sum(regs.map(r => r.n_profiles))} profiles · ${fmtKm2(sum(regs.map(r => r.area_excluded_m2)))} excluded (paved/bare, glasshouses)`;
   } else {
     const r = regs[0];
-    $('region-title').textContent = `Deelregio ${regionName(r)}`;
+    $('region-title').textContent = r.nummer == null ? r.naam : `Deelregio ${regionName(r)}`;
     $('region-sub').textContent = `${fmtKm2(r.area_m2)} computed · ${r.n_profiles} profiles · ${fmtKm2(r.area_excluded_m2)} excluded (paved/bare, glasshouses) · ${r.source}`;
   }
 
@@ -695,7 +747,8 @@ function renderRegion() {
 
   const SWI = [...SW_IN, 'ow_evap'], si = SWI.filter(k => active(v, k));
   const net = { label: 'Net discharge (discharge − supply)', color: 'var(--c-ds)', values: toChart(v.s.afvoer_net) };
-  const net2 = { label: 'Net discharge incl. open water (prelim. estimate)', color: col('ow_evap'), values: toChart(v.s.sw_net), dash: true };
+  const net2 = { label: S.data.open_water?.estimate === false ? 'Discharge out of the region (after the open water)' : 'Net discharge incl. open water (prelim. estimate)',
+    color: col('ow_evap'), values: toChart(S.data.open_water?.estimate === false ? v.s.afvoer_regio : v.s.sw_net), dash: true };
   legend('lg-sw', [lg('afvoer', '+ '), lg('ow_prec', '+ '), ...si.map(k => lg(k, '− ')),
     { label: net.label, color: net.color, kind: 'ln' }, { label: net2.label, color: net2.color, kind: 'ln dash' }], SWI.filter(k => !active(v, k)));
   timeChart($('ch-sw'), { pos: [mk('afvoer'), mk('ow_prec')], neg: si.map(mk), lines: [net, net2], height: 260, zero: true });
@@ -762,7 +815,7 @@ function lhmCompareRegions() {
     <tr><td>${swatch(mainCol)}Model</td><td class="v">${fmtU(a)}</td></tr><tr><td>${swatch('var(--c-lhm)')}LHM</td><td class="v">${fmtU(b)}</td></tr>
     <tr><td>Model − LHM</td><td class="v">${sgn(a - b)}${fmtU(a - b)}</td></tr></table><div class="muted small">${esc(periodLabel(true))} · click to open</div>`;
   const items = rows.flatMap(({ r, a, b }) => {
-    const open = () => { selectRegion(r.nummer); setTab('region'); };
+    const open = () => { selectRegion(rkey(r)); setTab('region'); };
     return [{ label: `${r.nummer} · ${r.naam} · model`, value: a, color: mainCol, sel: S.sel === r.nummer, tip: tip(r, a, b), onClick: open },
       { label: 'LHM', value: b, color: 'var(--c-lhm)', sel: S.sel === r.nummer, tip: tip(r, a, b), onClick: open }];
   });
@@ -935,14 +988,392 @@ function renderChecks() {
     + names.map((n, j) => `<th title="${esc(n)}">${j + 1}</th>`).join('') + '</tr></thead><tbody>'
     + S.regions.map(r => {
       const ds = sum(buildView([r], 'mm').s.ds);
-      return `<tr data-n="${r.nummer}"><td class="l">${esc(regionName(r))}</td><td>${r.n_profiles}</td><td>${sgn(ds)}${ds.toFixed(1)}</td>`
+      return `<tr data-n="${esc(rkey(r))}"><td class="l">${esc(regionName(r))}</td><td>${r.n_profiles}</td><td>${sgn(ds)}${ds.toFixed(1)}</td>`
         + names.map(n => {
           const c = r.checks.find(q => q.name === n);
           return c ? `<td class="${c.ok ? 'ok' : 'bad'}" title="${esc(n)}: ${esc(c.detail)}"><span class="stat"><span class="ico">${c.ok ? '✓' : '✗'}</span>${esc(c.detail)}</span></td>` : '<td>–</td>';
         }).join('') + '</tr>';
     }).join('') + '</tbody></table>'
     + `<ul class="checks small">${names.map((n, j) => `<li style="grid-template-columns:24px 1fr"><b>${j + 1}</b><span>${esc(n)}</span></li>`).join('')}</ul>`;
-  $('checks-table').querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => { selectRegion(+tr.dataset.n); setTab('region'); });
+  $('checks-table').querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => { selectRegion(parseKey(tr.dataset.n)); setTab('region'); });
+}
+
+/* ============================================================ model mode */
+/* served by serve.py: the server runs the model (api/options, api/regions, api/landuse, api/apply, api/scenario) */
+const API = '/api/';
+async function getOptions() {
+  if (window.RB_DATA || new URLSearchParams(location.search).get('data')) return null;
+  try {
+    const r = await fetch(API + 'options');
+    if (!r.ok) return null;
+    const o = await r.json();
+    return Array.isArray(o.regions) && Array.isArray(o.land_uses) ? o : null;
+  } catch { return null; }
+}
+async function api(path, body) {
+  const init = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(API + path, init);
+  const j = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
+  if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`);
+  return j;
+}
+const regionNumber = name => { const m = String(name).match(/(\d+)\s*$/); return m ? +m[1] : null; };
+const keyOfRegio = name => regionNumber(name) ?? name;
+const regioOfKey = k => (S.model.regions.find(o => keyOfRegio(o.region) === k) || {}).region;
+const yearSel = () => $('run-year').value;
+const hasYears = regio => !!(S.model.regions.find(o => o.region === regio) || {}).years;
+const runSettings = () => ({ jaar: yearSel() ? +yearSel() : null, afregeling: $('run-afr').checked ? 1 : 0 });
+const runQuery = () => `jaar=${yearSel()}&afregeling=${$('run-afr').checked ? 1 : 0}`;
+const regionOrder = (a, b) => (a.scenario === b.scenario ? 0 : a.scenario === 'baseline' ? -1 : 1)
+  || ((a.nummer ?? 1e9) - (b.nummer ?? 1e9)) || String(a.regio).localeCompare(b.regio);
+
+async function initModel() {
+  document.querySelectorAll('.model-only').forEach(e => { e.hidden = false; });
+  $('run-year').innerHTML = `<option value="">${S.model.template_year} (template)</option>` + S.model.years.map(y => `<option>${y}</option>`).join('');
+  $('run-afr').checked = !!S.model.afregeling;
+  $('scenario').onchange = () => setScenario($('scenario').value);
+  const q = new URLSearchParams(location.search);
+  S.sel = q.get('regio') ? parseKey(q.get('regio')) : 17;
+  if (!regioOfKey(S.sel)) S.sel = 17;
+  const h = location.hash.slice(1);
+  setTab(['change', 'region', 'compare', 'profiles', 'checks'].includes(h) ? h : 'change', false);
+  wireControls();
+  wireChange();
+  const reload = () => { S.chg.preview = null; loadModelData(); };
+  $('run-year').onchange = reload;
+  $('run-afr').onchange = reload;
+  await loadModelData();
+}
+
+/* load the baseline of the selected region first, then the other regions (for the map and the compare tab) */
+let loadToken = 0;
+async function loadModelData() {
+  const tok = ++loadToken;
+  let first = regioOfKey(S.sel) || 'Deelregio17';
+  if (yearSel() && !hasYears(first)) { first = 'Deelregio17'; S.sel = 17; }
+  $('dataset-meta').textContent = `Running the model for ${first}…`;
+  document.body.classList.add('busy');
+  try {
+    const d = await api(`regions?${runQuery()}&regio=${encodeURIComponent(first)}`);
+    if (tok !== loadToken) return;
+    S.data = { ...d, regions: d.regions };
+    S.views = {};
+    setYear(S.data.year);
+    setupData();
+    S.loadingAll = true;
+    fillScenarios(); $('scenario').value = 'baseline';
+    setScenario('baseline');
+    if (S.chg.result) runScenario();   // settings changed: run the scenario again
+  } catch (e) {
+    if (tok === loadToken) $('dataset-meta').textContent = `Model run failed: ${e.message}`;
+    return;
+  } finally {
+    if (tok === loadToken) document.body.classList.remove('busy');
+  }
+  const others = S.model.regions.map(o => o.region).filter(r => r !== first && (!yearSel() || hasYears(r)));
+  try {
+    const d = await api(`regions?${runQuery()}&regio=${others.map(encodeURIComponent).join(',')}`);
+    if (tok !== loadToken) return;
+    const have = new Set(S.data.regions.map(r => `${r.scenario}:${r.regio}`));
+    S.data.regions = [...S.data.regions, ...d.regions.filter(r => !have.has(`${r.scenario}:${r.regio}`))].sort(regionOrder);
+  } catch (e) {
+    console.error('other regions', e);
+  } finally {
+    if (tok === loadToken) { S.loadingAll = false; S.views = {}; setScenario($('scenario').value || 'baseline'); }
+  }
+}
+
+/* ===================================================== land use change tab */
+const FORMS = () => S.model.forms;   // niet beheerd, niet beheerd + peil, beregend_opp, + peil, beregend_gw, + peil
+const F_PEIL = [1, 3, 5], F_SPR = [2, 3, 4, 5], F_GW = [4, 5];
+const sprinklable = lu => (S.model.land_uses.find(x => x.landgebruik === lu) || {}).rekenwijze === 'bodemprofiel';
+const pct = x => x == null || !Number.isFinite(x) ? '–' : `${Math.round(100 * x)}%`;
+const km2 = a => `${(a / 1e6).toLocaleString('en-US', { maximumFractionDigits: a < 1e7 ? 2 : 1 })} km²`;
+function sharesOf(a) {
+  const t = sum(a);
+  if (t <= 0) return null;
+  const spr = sum(F_SPR.map(i => a[i]));
+  return { area: t, peil: sum(F_PEIL.map(i => a[i])) / t, sprinkled: spr / t, groundwater: spr > 0 ? sum(F_GW.map(i => a[i])) / spr : 0 };
+}
+/* area per form of a land use in a wide table (soil '' = all soil types) */
+function formsOf(wide, lu, soil = '') {
+  const a = new Array(6).fill(0);
+  for (const r of wide || []) if (r.landgebruik === lu && (!soil || r.bodemtype === soil)) r.area.forEach((x, i) => { a[i] += x; });
+  return a;
+}
+const curRegio = () => S.sel === ALL ? null : regioOfKey(S.sel);
+const luBase = () => S.lu[curRegio()];
+const changeBody = () => ({ regio: curRegio(), ...runSettings(), changes: S.chg.list.map(c => {
+  const o = { soil: c.soil, from: c.from, to: c.to, share: c.share, management: c.management };
+  if (c.management === 'custom') Object.assign(o, { sprinkled: c.sprinkled, groundwater: c.groundwater, peil: c.peil });
+  return o;
+}) });
+
+async function ensureLanduse(regio) {
+  if (S.lu[regio]) return S.lu[regio];
+  const d = await api(`landuse?regio=${encodeURIComponent(regio)}`);
+  S.lu[regio] = d.wide;
+  return d.wide;
+}
+
+function newChange() {
+  const base = luBase();
+  const byArea = [...new Set(base.map(r => r.landgebruik))].map(lu => [lu, sum(formsOf(base, lu))]).sort((a, b) => b[1] - a[1]);
+  const from = byArea.find(([lu]) => sprinklable(lu))?.[0] || byArea[0][0];
+  const to = S.model.land_uses.some(x => x.landgebruik === 'Natuurgrasland') && from !== 'Natuurgrasland' ? 'Natuurgrasland' : from;
+  return { soil: '', from, to, share: 0.5, management: 'target', sprinkled: 0, groundwater: 0, peil: 0 };
+}
+/* the current shares of the new land use (implicit management), on the soil type or else the region */
+function targetShares(c) {
+  const base = luBase();
+  return sharesOf(formsOf(base, c.to, c.soil)) || sharesOf(formsOf(base, c.to));
+}
+function changeInfo(c) {
+  const base = luBase(), A = sum(formsOf(base, c.from, c.soil)) * c.share;
+  const where = c.soil ? `on ${c.soil}` : 'in the region';
+  let mg;
+  if (c.management === 'keep') {
+    const s = sharesOf(formsOf(base, c.from, c.soil));
+    mg = s ? `keeps its management: ${pct(s.sprinkled)} sprinkled${s.sprinkled > 0 ? ` (${pct(s.groundwater)} of it from groundwater)` : ''}, ${pct(s.peil)} level management` : '';
+  } else if (c.management === 'custom') {
+    mg = `${pct(c.sprinkled)} sprinkled${c.sprinkled > 0 ? ` (${pct(c.groundwater)} of it from groundwater)` : ''}, ${pct(c.peil)} level management`;
+  } else {
+    const s = targetShares(c);
+    mg = s ? `like ${c.to} now${sharesOf(formsOf(base, c.to, c.soil)) ? '' : ' (region average: none on this soil type)'}: ${pct(s.sprinkled)} sprinkled${s.sprinkled > 0 ? ` (${pct(s.groundwater)} of it from groundwater)` : ''}, ${pct(s.peil)} level management`
+      : `${c.to} does not occur in this region: the area keeps its level management, without sprinkling`;
+  }
+  if (!sprinklable(c.to) && c.management !== 'target') mg += ` (${c.to} is never sprinkled)`;
+  return `Moves <b>${km2(A)}</b> ${esc(c.from)} ${esc(where)}${c.from === c.to ? ' (management change only)' : ''} · ${esc(mg)}`;
+}
+
+function renderChangeList() {
+  const base = luBase(), soils = [...new Set(base.map(r => r.bodemtype))];
+  const present = new Set(base.filter(r => sum(r.area) > 0).map(r => r.landgebruik));
+  const lus = S.model.land_uses.map(x => x.landgebruik);
+  const opt = (v, cur, lbl = v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(lbl)}</option>`;
+  const num = (i, k, v, lbl, title) => `<label class="ctl" title="${esc(title)}">${lbl}<input type="number" min="0" max="100" step="1" data-i="${i}" data-k="${k}" value="${Math.round(100 * v * 10) / 10}"></label>`;
+  $('chg-list').innerHTML = S.chg.list.length ? S.chg.list.map((c, i) => `<div class="chg" data-i="${i}">
+    <div class="row">
+      <span class="n">${i + 1}</span>
+      <label class="ctl">Soil type<select data-i="${i}" data-k="soil">${opt('', c.soil, 'All soil types')}${soils.map(s => opt(s, c.soil)).join('')}</select></label>
+      <label class="ctl">From<select data-i="${i}" data-k="from">${lus.filter(lu => present.has(lu) || lu === c.from).map(lu => opt(lu, c.from)).join('')}</select></label>
+      <span class="arrow">→</span>
+      <label class="ctl">To<select data-i="${i}" data-k="to">${lus.map(lu => opt(lu, c.to)).join('')}</select></label>
+      ${num(i, 'share', c.share, 'Share %', 'Share of the baseline area of the first land use that changes')}
+      <label class="ctl">Management<select data-i="${i}" data-k="management">${opt('target', c.management, 'Like the new land use')}${opt('keep', c.management, 'Keep current')}${opt('custom', c.management, 'Set explicitly')}</select></label>
+      <button class="btn small del" data-del="${i}" title="Remove this change">✕</button>
+    </div>
+    ${c.management === 'custom' ? `<div class="custom">
+      ${num(i, 'sprinkled', c.sprinkled, 'Sprinkled %', 'Share of the moved area that is sprinkled')}
+      ${num(i, 'groundwater', c.groundwater, '…from groundwater %', 'Share of the sprinkled area sprinkled from groundwater (the rest from surface water)')}
+      ${num(i, 'peil', c.peil, 'Level management %', 'Share of the moved area with level management (peil): its groundwater zone is topped up from the open water')}
+    </div>` : ''}
+    <div class="info" id="chg-info-${i}">${changeInfo(c)}</div>
+  </div>`).join('') : '<p class="muted">No changes yet: the scenario equals the baseline. Add a change to start.</p>';
+  $('chg-list').querySelectorAll('select').forEach(e => e.onchange = () => {
+    const c = S.chg.list[+e.dataset.i], k = e.dataset.k;
+    c[k] = e.value;
+    if (k === 'management' && e.value === 'custom') {   // start from the current shares of the new land use
+      const s = targetShares(c) || sharesOf(formsOf(luBase(), c.from, c.soil)) || { sprinkled: 0, groundwater: 0, peil: 0 };
+      Object.assign(c, { sprinkled: sprinklable(c.to) ? s.sprinkled : 0, groundwater: s.groundwater, peil: s.peil });
+    }
+    changed(true);
+  });
+  $('chg-list').querySelectorAll('input[type=number]').forEach(e => e.oninput = () => {
+    const c = S.chg.list[+e.dataset.i];
+    const v = Math.max(0, Math.min(100, +e.value || 0));
+    c[e.dataset.k] = v / 100;
+    $(`chg-info-${e.dataset.i}`).innerHTML = changeInfo(c);
+    changed(false);
+  });
+  $('chg-list').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { S.chg.list.splice(+b.dataset.del, 1); changed(true); });
+}
+
+/* after an edit: re-render (structural edits), preview the scenario land use (debounced) */
+let previewTimer;
+function changed(rerender) {
+  if (rerender) renderChangeList();
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(preview, 250);
+  renderChangeStatus();
+}
+let previewToken = 0;
+async function preview() {
+  const tok = ++previewToken, body = changeBody();
+  if (!body.regio) return;
+  if (!body.changes.length) { S.chg.preview = null; S.chg.error = null; renderLuTable(); renderChangeStatus(); return; }
+  try {
+    const d = await api('apply', { regio: body.regio, changes: body.changes });
+    if (tok !== previewToken) return;
+    S.chg.preview = d; S.chg.error = null;
+  } catch (e) {
+    if (tok !== previewToken) return;
+    S.chg.preview = null; S.chg.error = e.message;
+  }
+  renderLuTable(); renderChangeStatus();
+}
+
+function renderChangeStatus() {
+  const notes = [...(S.chg.error ? [`⚠ ${S.chg.error}`] : []), ...((S.chg.preview || {}).notes || [])];
+  $('chg-notes').innerHTML = notes.map(n => `<div>${esc(n)}</div>`).join('');
+  const res = S.chg.result, stale = res && S.chg.ranKey !== JSON.stringify(changeBody());
+  $('chg-stale').hidden = !stale;
+  $('chg-stale').innerHTML = res && res.regio !== curRegio()
+    ? `<span class="ico">⚠</span>These results are for ${esc(res.regio)}. Run again for ${esc(curRegio())}.`
+    : '<span class="ico">⚠</span>The changes or settings differ from the results below. Run again to update them.';
+  $('chg-run').disabled = S.chg.busy || !!S.chg.error || !curRegio();
+  $('chg-run').textContent = S.chg.busy ? 'Running…' : 'Run baseline and scenario';
+}
+
+/* land use table: baseline and (with changes) scenario, per land use, on the chosen soil type */
+function renderLuTable() {
+  const base = luBase(), scen = S.chg.preview && S.chg.list.length ? S.chg.preview.wide : null;
+  const soils = [...new Set(base.map(r => r.bodemtype))];
+  if (S.luSoil && !soils.includes(S.luSoil)) S.luSoil = '';
+  $('lu-soil').innerHTML = `<option value="">All</option>` + soils.map(s => `<option${s === S.luSoil ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  const lus = S.model.land_uses.map(x => x.landgebruik).filter(lu => sum(formsOf(base, lu, S.luSoil)) > 0 || (scen && sum(formsOf(scen, lu, S.luSoil)) > 0));
+  const A = s => s ? km2(s.area).replace(' km²', '') : '0';
+  const dA = (a, b) => { const d = ((b ? b.area : 0) - (a ? a.area : 0)) / 1e6; return Math.abs(d) < 0.005 ? '' : `${d > 0 ? '+' : ''}${d.toFixed(2)}`; };
+  const arrow = (a, b, k) => {
+    const x = a ? a[k] : null, y = b ? b[k] : null;
+    if (!scen) return pct(x);
+    return Math.abs((x ?? 0) - (y ?? 0)) < 0.005 || (a == null && b == null) ? pct(x ?? y) : `${pct(x)} → <b>${pct(y)}</b>`;
+  };
+  const rows = lus.map(lu => {
+    const a = sharesOf(formsOf(base, lu, S.luSoil)), b = scen ? sharesOf(formsOf(scen, lu, S.luSoil)) : null;
+    const ch = scen && (dA(a, b) || arrow(a, b, 'sprinkled').includes('→') || arrow(a, b, 'peil').includes('→'));
+    const excl = !sprinklable(lu) ? ` <span class="muted small">(${(S.model.land_uses.find(x => x.landgebruik === lu) || {}).rekenwijze})</span>` : '';
+    return `<tr${ch ? ' class="changed"' : ''}><td>${esc(lu)}${excl}</td><td>${A(a)}</td>${scen ? `<td>${A(b)}</td><td>${dA(a, b)}</td>` : ''}
+      <td>${arrow(a, b, 'sprinkled')}</td><td>${arrow(a, b, 'groundwater')}</td><td>${arrow(a, b, 'peil')}</td></tr>`;
+  });
+  const tot = (w) => w ? sum(w.filter(r => !S.luSoil || r.bodemtype === S.luSoil).map(r => sum(r.area))) : 0;
+  $('lu-table').innerHTML = `<table class="bal"><thead><tr><th>Land use</th><th>${scen ? 'Baseline' : 'Area'}</th>${scen ? '<th>Scenario</th><th>Δ</th>' : ''}
+    <th title="Share of the area that is sprinkled">Sprinkled</th><th title="Share of the sprinkled area sprinkled from groundwater">…from gw</th><th title="Share of the area with level management (peil)">Level mgmt</th></tr></thead><tbody>
+    ${rows.join('')}<tr class="sum"><td>Total</td><td>${(tot(base) / 1e6).toFixed(1)}</td>${scen ? `<td>${(tot(scen) / 1e6).toFixed(1)}</td><td></td>` : ''}<td></td><td></td><td></td></tr></tbody></table>`;
+}
+
+/* run baseline and scenario on the server */
+async function runScenario() {
+  const body = changeBody();
+  if (!body.regio) return;
+  S.chg.busy = true; renderChangeStatus();
+  document.body.classList.add('busy');
+  try {
+    const d = await api('scenario', body);
+    S.chg.result = d; S.chg.ranKey = JSON.stringify(body); S.chg.error = null;
+    S.chg.preview = { wide: d.wide, notes: d.notes };
+    // the scenario is also shown in the Region, Compare and Profiles tabs (scenario selector)
+    S.data.regions = [...S.data.regions.filter(r => r.scenario !== d.scenario.scenario), d.scenario].sort(regionOrder);
+    S.views = {};
+    fillScenarios();
+  } catch (e) {
+    S.chg.error = e.message;
+  } finally {
+    S.chg.busy = false;
+    document.body.classList.remove('busy');
+  }
+  renderAll();
+}
+
+/* the results are shown as volumes (m3, or m3/s for the rate units): the computed area can change */
+function withVolUnit(f) {
+  const u0 = S.unit;
+  S.unit = perDay() ? 'm3s' : 'm3';
+  try { f(); } finally { S.unit = u0; }
+}
+function renderEffect() {
+  const res = S.chg.result;
+  $('chg-results').hidden = !res;
+  if (!res) return;
+  withVolUnit(() => {
+    const vb = buildView([res.baseline]), vs = buildView([res.scenario]);
+    document.querySelectorAll('.chg-unit').forEach(e => { e.textContent = unitLbl(); });
+    const ROWS = [
+      ['aanvoer_opp', 'Sprinkling from surface water'],
+      ['aanvoer_peil', 'Level management supply to the land (peil)'],
+      ['sw_supply', 'Demand of the land on surface water', 'sum'],
+      ['ow_demand', 'Open water deficit, max(0, E + wegz − P − kwel)'],
+      ['extern', 'Inlet from outside the region', 'key'],
+      ['aanvoer_gw', 'Sprinkling from groundwater'],
+      ['afvoer_regio', 'Discharge out of the region'],
+      ['eact', 'Actual evapotranspiration, land'],
+    ];
+    const line = ([k, lbl, cls]) => {
+      const a = periodVal(vb, k), b = periodVal(vs, k), d = b - a;
+      const dc = Math.abs(d) < 1e-9 * Math.max(1, Math.abs(a)) ? '' : d > 0 ? 'up' : 'down';
+      return `<tr class="${cls || ''}"><td>${swatch(col(k))}${esc(lbl)}</td><td>${fmt(a)}</td><td>${fmt(b)}</td>
+        <td class="${dc}">${dc ? sgn(d) + fmt(d) : '0'}</td><td class="${dc}">${Math.abs(a) > 1e-9 && dc ? `${sgn(d)}${(100 * d / a).toFixed(1)}%` : ''}</td></tr>`;
+    };
+    const head = perDay() ? `${unitLbl()} <span class="muted small">(÷ ${periodDays()} d)</span>` : unitLbl();
+    $('eff-table').innerHTML = `<table class="bal"><thead><tr><th>${head}</th><th>Baseline</th><th>Scenario</th><th>Δ</th><th>Δ%</th></tr></thead><tbody>
+      ${ROWS.map(line).join('')}
+      <tr><td class="muted">Computed land area (km²)</td><td class="muted">${(res.baseline.area_m2 / 1e6).toFixed(1)}</td><td class="muted">${(res.scenario.area_m2 / 1e6).toFixed(1)}</td><td class="muted">${sgn(res.scenario.area_m2 - res.baseline.area_m2)}${((res.scenario.area_m2 - res.baseline.area_m2) / 1e6).toFixed(2)}</td><td></td></tr>
+      </tbody></table>`;
+
+    // supply per land use: volume over the period, scenario - baseline
+    const byLu = e => {
+      const m = new Map();
+      for (const p of e.profiles) m.set(p.landgebruik, (m.get(p.landgebruik) || 0) + rateP(sumRange(i => p.aanvoer[i])) * p.area_m2 / 1000);
+      return m;
+    };
+    const mb = byLu(res.baseline), ms = byLu(res.scenario);
+    const items = [...new Set([...mb.keys(), ...ms.keys()])].map(lu => ({ lu, a: mb.get(lu) || 0, b: ms.get(lu) || 0 }))
+      .map(o => ({ ...o, d: o.b - o.a })).filter(o => Math.abs(o.d) > 1e-6 * Math.max(1, Math.abs(o.a)))
+      .sort((x, y) => Math.abs(y.d) - Math.abs(x.d))
+      .map(o => ({ label: o.lu, value: o.d, color: o.d > 0 ? 'var(--c-up)' : 'var(--c-down)',
+        tip: `<div class="tt-h">${esc(o.lu)}</div><table><tr><td>Baseline</td><td class="v">${fmtU(o.a)}</td></tr><tr><td>Scenario</td><td class="v">${fmtU(o.b)}</td></tr>
+          <tr><td>Δ</td><td class="v">${sgn(o.d)}${fmtU(o.d)}</td></tr></table><div class="muted small">Supply to the land: sprinkling (sw + gw) + level management</div>` }));
+    hbarChart($('ch-eff-lu'), items, { labelW: 190, rowH: 22, fmt: x => sgn(x) + fmt(x) });
+
+    // demand on surface water per dekade
+    const ser = (v, k, lbl, color, extra = {}) => ({ label: lbl, color, values: toChart(v.s[k]), ...extra });
+    const bars = [ser(vs, 'aanvoer_opp', 'Scenario: sprinkling (sw)', col('aanvoer_opp')), ser(vs, 'aanvoer_peil', 'Scenario: level management supply', col('aanvoer_peil'))];
+    const lines = [ser(vb, 'sw_supply', 'Baseline: demand of the land', 'var(--c-ds)', { dash: true }),
+      ser(vs, 'extern', 'Scenario: inlet from outside', col('extern')), ser(vb, 'extern', 'Baseline: inlet from outside', col('extern'), { dash: true })];
+    legend('lg-eff-dem', [...bars, ...lines.map(l => ({ ...l, kind: l.dash ? 'ln dash' : 'ln' }))]);
+    timeChart($('ch-eff-dem'), { pos: bars, lines, height: 250, zero: true });
+
+    // change per dekade, split in increases (up) and decreases (down)
+    const dif = k => vs.s[k].map((x, i) => x - vb.s[k][i]);
+    const KS = [['aanvoer_opp', 'Sprinkling (sw)'], ['aanvoer_peil', 'Level management supply'], ['aanvoer_gw', 'Sprinkling (gw)']]
+      .filter(([k]) => dif(k).some(x => Math.abs(x) > 1e-9));
+    const up = KS.map(([k, l]) => ({ label: `Δ ${l}`, color: col(k), values: toChart(dif(k)).map(x => Math.max(0, x)) }));
+    const dn = KS.map(([k, l]) => ({ label: `Δ ${l}`, color: col(k), values: toChart(dif(k)).map(x => Math.max(0, -x)) }));
+    const dl = { label: 'Δ Inlet from outside the region', color: col('extern'), values: toChart(dif('extern')) };
+    legend('lg-eff-d', [...up, { ...dl, kind: 'ln' }], KS.length ? [] : ['sw_supply']);
+    timeChart($('ch-eff-d'), { pos: up, neg: dn, lines: [dl], height: 250, zero: true,
+      tipFmt: x => `${fmt(x)} ${unitLbl()}` });
+  });
+}
+
+function renderChange() {
+  const regio = curRegio();
+  $('chg-none').hidden = !!regio; $('chg-body').hidden = !regio;
+  if (!regio) {
+    $('chg-none').innerHTML = '<p>Select a deelregio on the map or in the list to build a land use scenario.</p>';
+    return;
+  }
+  if (!S.lu[regio]) {
+    $('chg-sub').textContent = 'Loading the land use…';
+    ensureLanduse(regio).then(() => { if (curRegio() === regio) renderChange(); }).catch(e => { $('chg-sub').textContent = `Could not load the land use: ${e.message}`; });
+    return;
+  }
+  const b = S.data.regions.find(r => r.scenario === 'baseline' && r.regio === regio);
+  $('chg-title').textContent = `Land use change · ${regio}`;
+  $('chg-sub').textContent = `Weather ${S.data.year}${yearSel() ? '' : ' (template)'} · calibration ${$('run-afr').checked ? 'on' : 'off'}`
+    + (b ? ` · ${fmtKm2(b.area_m2)} computed, ${b.n_profiles} profiles` : '');
+  document.querySelectorAll('.prd-lbl').forEach(e => { e.textContent = periodLabel(true); });
+  renderChangeList();
+  renderLuTable();
+  renderChangeStatus();
+  renderEffect();
+  if (S.chg.list.length && !S.chg.preview && !S.chg.error) changed(false);
+}
+
+function wireChange() {
+  $('chg-add').onclick = () => { if (luBase()) { S.chg.list.push(newChange()); changed(true); } };
+  $('chg-run').onclick = runScenario;
+  $('lu-soil').onchange = e => { S.luSoil = e.target.value; renderLuTable(); };
 }
 
 /* ---------------------------------------------------------------- plumbing */
@@ -950,13 +1381,15 @@ function safe(what, f) {
   try { f(); } catch (e) { console.error(what, e); }
 }
 function renderAll() {
-  if (!S.data || !S.regions.length) return;
+  if (!S.data) return;
+  if (!S.regions.length && S.tab !== 'change') return;
   document.querySelectorAll('.unit-lbl').forEach(e => { e.textContent = unitLbl(); });
   document.querySelectorAll('.sto-lbl').forEach(e => { e.textContent = stoLbl(); });
   document.querySelectorAll('.per-lbl').forEach(e => { e.textContent = S.cum ? 'cumulative from 1 January' : 'per dekade'; });
   $('dekade-label').textContent = S.year ? 'Whole year (36 dekaden)' : `${S.cum ? 'Up to dekade' : 'Dekade'} ${S.dek} · ${dekLabel(S.dek)}`;
   $('dekade').disabled = S.year;
   safe('map', renderMap);
+  if (S.tab === 'change') safe('land use change', renderChange);
   if (S.tab === 'region') safe('region', renderRegion);
   if (S.tab === 'compare') safe('compare', renderCompare);
   if (S.tab === 'profiles') safe('profiles', renderProfiles);

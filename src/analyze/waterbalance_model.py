@@ -70,13 +70,15 @@ def options() -> dict:
     }
 
 
-def run(regio: str, jaar: int | None = None, afregeling: bool | None = None):
-    """Run the model for one region; returns the RegioUitvoer of draai_regio."""
+def run(regio: str, jaar: int | None = None, afregeling: bool | None = None,
+        landgebruik_df: pd.DataFrame | None = None, scenario: str = SCENARIO):
+    """Run the model for one region; returns the RegioUitvoer of draai_regio. ``landgebruik_df`` (columns
+    of sheet Landgebruik) replaces the baseline land use, for a land use scenario named ``scenario``."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return regiomodel.draai_regio(
-            str(EXCEL), SCENARIO, regio, regio, regio, regio, regio,
-            landgebruik_df=land_use(), afregeling=afregeling,
+            str(EXCEL), scenario, regio, regio, regio, regio, regio,
+            landgebruik_df=land_use() if landgebruik_df is None else landgebruik_df, afregeling=afregeling,
             tijdreeks_pad=str(METEO) if jaar is not None else None, jaar=jaar)
 
 

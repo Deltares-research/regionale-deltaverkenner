@@ -108,43 +108,65 @@ Copy that folder, or just the HTML file, to the users.
 The inspector reads the *full* model output (`data/4-output/YYYYMMDD/uitvoer_volledig_*.xlsx`, with the long table
 `Profiel_per_dekade` of storages and fluxes per profile, and `Open_water`).
 
-Regional water balance
-----------------------
+Regional water balance and land use change
+------------------------------------------
 
-Interactive web app for the *summary* model output of all deelregio's
-(`data/4-output/YYYYMMDD/uitvoer_<scenario>_<Deelregio>.xlsx`: sheets `Regio_per_dekade` and `Profielen`).
+Interactive web app that runs the regional model for all deelregio's and investigates the effect of land use
+change, including sprinkling and level management (*peil*), on the regional demand on surface water.
 
-    python src/apps/regiobalans_app/serve.py --export
+    python src/apps/regiobalans_app/serve.py
 
-This exports the Excel output with `src/analyze/regiobalans.py` to
-`data/5-visualization/regiobalans/regiobalans.json`, runs the consistency checks and opens the app.
+The server (`serve.py`, port 8766) runs the model through `src/analyze/regiobalans_model.py`: the selected region
+first, the others in the background (about 2 s per region, cached). Meteo year (2018 from the template, or
+1970-2022 from `meteo.xlsx`; Kampereiland only 2018) and calibration on/off are chosen in the app.
 The map of the deelregio's is `ZW_deelregios.shp` from the DPZW project
 (copied to `data/1-external/ZW_deelregios/`; the exporter falls back to `../dpzw/data/1-external/gis/`).
 
+- **Land use change**: the baseline land use of the region per soil type (area, share sprinkled, share of that
+  from groundwater, share with level management), a list of changes, and baseline vs scenario.
+  A change moves a share of one land use to another, on one soil type or on all. The management of the moved area is
+  - *like the target land use* (implicit): the current shares of sprinkling and level management of the target land
+    use in the region (on that soil type, else region-wide; if it does not occur, the level management is kept
+    without sprinkling);
+  - *keep current*: the moved area keeps its management;
+  - *set explicitly*: % sprinkled, % of that from groundwater, % with level management.
+
+  With the same land use as source and target, a change only changes the management (e.g. stop sprinkling on half
+  of the grass). The scenario is run next to the baseline: the effect on sprinkling from surface water, level
+  management supply, open water deficit, the inlet from outside the region, sprinkling from groundwater, discharge
+  and ETa (table, by land use, and per dekade). The scenario is also added to the other tabs (scenario selector).
 - **Region**: map of the deelregio's coloured by a chosen quantity (click to select a region, or all regions),
   a conceptual figure of the regional balance (precipitation, ETa, kwel, wegzijging, irrigation from surface
-  water and groundwater, water level management supply (*peil*) to the groundwater zone, discharge, and the
-  demand on surface water), the balance table, and charts per dekade.
-  The summary output has no storages: the storage change of the soil column (root zone + groundwater zone)
+  water and groundwater, water level management supply (*peil*) to the groundwater zone, discharge, open water,
+  inlet from outside the region and discharge out of it), the balance table, and charts per dekade.
+  The summary has no storages: the storage change of the soil column (root zone + groundwater zone)
   closes the balance, ΔS = P + irrigation (sw + gw) + peil + kwel − ETa − discharge − |wegzijging|
   (verified against the full output, `tests/test_regiobalans.py`).
 - **Compare regions**: any term for all regions, plus a table of all terms (CSV download), and the demand of the
-  model and of LHM side by side per deelregio.
+  model and of LHM side by side per deelregio (2018 only).
 - **Profiles**: supply and discharge per profile (soil type × land use × management), grouped by land use and management.
 - **Checks**: regional supply (opp + GW + peil) and discharge equal the sum over the profiles, areas, signs, ET bounds.
 
-**Open water (PRELIMINARY ESTIMATE, not model output):** the output has no open water terms yet. For checking,
-`regiobalans.py` adds an estimate (`OW_FRACTION`, `OW_EVAP_SOURCE`, `OW_EVAP_FACTOR`): open water = 10% of the
-computed area (on top of the soil profiles), precipitation on it = Prec, evaporation = EPot (meteo) × 1.0, and the
-demand for level management = max(0, E − P) per dekade. The app marks these terms everywhere (⚠, *, dashed, CSV
-columns `*_PRELIM_ESTIMATE`). Replace with the model's open water terms when available.
+Open water comes from the model (`src/model/openwater.py`): a bucket with and one without level management per
+region. The inlet from outside the region (`extern`) is what the land and the open water need beyond what the open
+water can deliver.
 
 Units mm (over the computed area), mm/d, m³ or m³/s (m³ divided by the seconds of the dekade or period;
 the storage stays in m³); per dekade, cumulative or whole year, as in the inspector.
-URL parameters: `?regio=17&unit=m3s&scenario=baseline` (unit mm, mmd, m3 or m3s), tab as `#region`, `#compare`, `#profiles`, `#checks`.
+URL parameters: `?regio=17&unit=m3s&scenario=baseline` (unit mm, mmd, m3 or m3s), tab as `#change`, `#region`,
+`#compare`, `#profiles`, `#checks`.
 
-Offline version: `python src/apps/regiobalans_app/build_standalone.py --export` writes `dist/regiobalans/`
-(`regiobalans.html` with all data built in, plus `start_regiobalans.bat`).
+**Excel route:** `serve.py --excel [--export]` shows the *summary* Excel output instead
+(`data/4-output/YYYYMMDD/uitvoer_<scenario>_<Deelregio>.xlsx`, exported by `src/analyze/regiobalans.py` to
+`data/5-visualization/regiobalans/regiobalans.json`), without the land use change tab. That output has no open water
+terms: `regiobalans.py` adds a PRELIMINARY ESTIMATE (`OW_FRACTION`, `OW_EVAP_SOURCE`, `OW_EVAP_FACTOR`: open water =
+10% of the computed area, P = Prec, E = EPot (meteo) × 1.0, demand = max(0, E − P) per dekade), marked in the app
+(⚠, *, dashed, CSV columns `*_PRELIM_ESTIMATE`).
+
+Offline version: `python src/apps/regiobalans_app/build_standalone.py [--year 1976] [--no-afregeling]` runs the
+model for all regions and writes `dist/regiobalans/` (`regiobalans.html` with all data built in, plus
+`start_regiobalans.bat`); `--excel [--export]` builds from the Excel output. The offline version shows the baseline
+balances only: land use change needs the server.
 
 Sigarendoos water demand
 ------------------------

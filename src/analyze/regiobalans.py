@@ -232,41 +232,56 @@ def region_map(shp: Path | None, tol: float = SIMPLIFY_M) -> dict | None:
             "regions": sorted(regions, key=lambda r: r["nummer"])}
 
 
-def to_payload(regions: list[dict], shp: Path | None) -> dict:
+def region_entry(r: dict, names: dict | None = None, year: int = YEAR) -> dict:
+    """App entry of one region. ``r`` as from ``read_summary`` (or ``regiobalans_model.summary``, which adds the
+    model's own open water terms as ``r['open_water']``, mm over the computed area); without them the
+    provisional estimate is used. The LHM demand is added only for the LHM year."""
     rnd = lambda a, d=6: np.round(np.asarray(a, float), d).tolist()  # noqa: E731
+    checks = run_checks(r)
+    A = r["area_m2"]
+    vraag = lhm.read_vraag(r["nummer"]) if year == lhm.YEAR else None
+    lhm_series = {f"lhm_{k}": (vraag[k] if vraag else np.zeros(N_DEKADE)) / A * 1000 for k in LHM_KEYS}
+    ow = r.get("open_water") or add_open_water_estimate(r["series"])
+    series = {k: rnd(v) for k, v in {**r["series"], **ow, **lhm_series}.items()}
+    return {
+        "source": r["source"], "scenario": r["scenario"], "regio": r["regio"], "nummer": r["nummer"],
+        "naam": (names or {}).get(r["nummer"], r["regio"]),
+        "area_m2": A, "area_excluded_m2": r["area_excluded_m2"],
+        "n_profiles": len(r["profiles"]),
+        "meta": {k: (v if isinstance(v, (int, float)) else str(v)) for k, v in r["meta"].items()},
+        "series": series,
+        "lhm": vraag is not None,
+        "checks": [c.__dict__ for c in checks],
+        # per profile: mm/dekade on the profile area
+        "profiles": [{
+            "id": p["id"], "bodemtype": p["bodemtype"], "landgebruik": p["landgebruik"], "beheer": p["beheer"],
+            "area_m2": p["area_m2"],
+            "aanvoer": rnd(p["aanvoer_m3"] / p["area_m2"] * 1000),
+            "afvoer": rnd(p["afvoer_m3"] / p["area_m2"] * 1000),
+        } for p in r["profiles"]],
+    }
+
+
+def open_water_info(estimate: bool = True) -> dict:
+    if not estimate:
+        return {"estimate": False, "note": "Open water from the model: a peilbeheerd and a niet peilbeheerd bucket per region "
+                                           "(src/model/openwater.py); E = potential evaporation x ow_verdampingsfactor."}
+    src_lbl = {"epot": "EPot (meteo)", "epot_crop": "EPot (crop)", "eact": "EAct"}[OW_EVAP_SOURCE]
+    return {"estimate": True, "fraction": OW_FRACTION,
+            "evap": f"{src_lbl} x {OW_EVAP_FACTOR:g}", "prec": "Prec",
+            "note": f"Estimate, not model output: open water = {OW_FRACTION:.0%} of the computed area, "
+                    f"P = Prec, E = {src_lbl} x {OW_EVAP_FACTOR:g}."}
+
+
+def sort_key(r: dict):
+    return (r["scenario"], r["nummer"] if r["nummer"] is not None else 1e9, r["regio"])
+
+
+def to_payload(regions: list[dict], shp: Path | None) -> dict:
     mp = region_map(shp)
     names = {r["nummer"]: r["naam"] for r in mp["regions"]} if mp else {}
-    out = []
-    for r in regions:
-        checks = run_checks(r)
-        A = r["area_m2"]
-        vraag = lhm.read_vraag(r["nummer"])
-        lhm_series = {f"lhm_{k}": (vraag[k] if vraag else np.zeros(N_DEKADE)) / A * 1000 for k in LHM_KEYS}
-        series = {k: rnd(v) for k, v in {**r["series"], **add_open_water_estimate(r["series"]), **lhm_series}.items()}
-        out.append({
-            "source": r["source"], "scenario": r["scenario"], "regio": r["regio"], "nummer": r["nummer"],
-            "naam": names.get(r["nummer"], r["regio"]),
-            "area_m2": A, "area_excluded_m2": r["area_excluded_m2"],
-            "n_profiles": len(r["profiles"]),
-            "meta": {k: (v if isinstance(v, (int, float)) else str(v)) for k, v in r["meta"].items()},
-            "series": series,
-            "lhm": vraag is not None,
-            "checks": [c.__dict__ for c in checks],
-            # per profile: mm/dekade on the profile area
-            "profiles": [{
-                "id": p["id"], "bodemtype": p["bodemtype"], "landgebruik": p["landgebruik"], "beheer": p["beheer"],
-                "area_m2": p["area_m2"],
-                "aanvoer": rnd(p["aanvoer_m3"] / p["area_m2"] * 1000),
-                "afvoer": rnd(p["afvoer_m3"] / p["area_m2"] * 1000),
-            } for p in r["profiles"]],
-        })
-    out.sort(key=lambda r: (r["scenario"], r["nummer"] if r["nummer"] is not None else 1e9, r["regio"]))
-    src_lbl = {"epot": "EPot (meteo)", "epot_crop": "EPot (crop)", "eact": "EAct"}[OW_EVAP_SOURCE]
-    open_water = {"estimate": True, "fraction": OW_FRACTION,
-                  "evap": f"{src_lbl} x {OW_EVAP_FACTOR:g}", "prec": "Prec",
-                  "note": f"Estimate, not model output: open water = {OW_FRACTION:.0%} of the computed area, "
-                          f"P = Prec, E = {src_lbl} x {OW_EVAP_FACTOR:g}."}
-    return {"year": YEAR, "n_dekade": N_DEKADE, "regions": out, "map": mp, "open_water": open_water,
+    out = sorted((region_entry(r, names) for r in regions), key=sort_key)
+    return {"year": YEAR, "n_dekade": N_DEKADE, "regions": out, "map": mp, "open_water": open_water_info(True),
             "lhm": {**lhm.info(), "n_regions": sum(r["lhm"] for r in out)}}
 
 
