@@ -232,7 +232,7 @@ def _beregeningsparameter(beheer, beheer_naam, basis, kolom):
 
 
 AFREGELING_BLAD = "Regio_afregeling"
-AFREGELING_BESTAND = "afregeling_v1_LHM2018.xlsx"   # naast de invoerwerkmap; gebruikt als het blad daar niet in staat
+AFREGELING_BESTAND = "afregeling_v2_LHM2018_netto.xlsx"   # naast de invoerwerkmap; gebruikt als het blad daar niet in staat
 AFREGELING_KOLOMMEN = ("cap_factor", "streefpeil_fractie", "smax2_factor", "peil_weerstand_dagen", "bergingscoefficient_zone2")
 
 
@@ -293,6 +293,10 @@ def lees_afregeling(pad: str, regio: str) -> dict:
 
 
 
+ZOUT_SLEUTELS = ("c0_1", "c0_2", "chloride_kwelwater", "chloride_neerslag", "chloride_beregeningswater", "chloride_spoelwater",
+                "chloride_peilwater", "doorspoeling_cap", "kritische_chloride")
+
+
 def draai_regio(
     excel_pad: str,
     landgebruik_scenario: str,
@@ -322,9 +326,20 @@ def draai_regio(
     begin_ow_niet_peil_fractie: Optional[float] = None,
     afregeling: Optional[bool] = None,
     afregeling_pad: Optional[str] = None,
+    zout: Optional[dict] = None,
+    ow_fallback: Optional[bool] = None,
 ) -> RegioUitvoer:
     """Bouw alle profielen van één regio en landgebruiksscenario, reken ze door
     en geef de uitkomsten terug.
+
+    ow_fallback : optioneel True/False; overschrijft de schakelaar ow_fallback_andere_klasse uit blad Algemeen (standaard None = zoals in de werkmap, 0).
+           Bij True gebruikt land van een soort zonder eigen open water het open-waterbakje van de andere soort
+           (zie documentatie/open-water-routering-fallback.md).
+    zout : optioneel dict met chlorideparameters die de waarden uit de invoerwerkmap vervangen (standaard None = ongewijzigd).
+           Sleutels (alle optioneel): c0_1, c0_2, chloride_kwelwater, chloride_neerslag (mg/l, blad Algemeen),
+           chloride_beregeningswater, chloride_spoelwater (mg/l, blad Beheer), chloride_peilwater (mg/l, blad Beheer, peilvormen),
+           doorspoeling_cap (mm/dekade, blad Beheer), kritische_chloride (mg/l, blad Gewas, alle gewassen).
+           Bedoeld voor de zoutvoorbeeldrun (runs/run_zout_voorbeeld.py); een onbekende sleutel geeft een fout.
 
     Voor gevoeligheidsanalyses (de Excel-invoer blijft ongewijzigd; standaard geen effect):
       cap_factor                  : vermenigvuldigt max_capillaire_opstijging_mm_dekade van alle bodemtypen
@@ -345,7 +360,7 @@ def draai_regio(
                         Lege cellen of 'n.v.t.' laten het standaardgedrag. Een expliciet meegegeven argument (cap_factor != 1,
                         smax2_factor != 1, streefpeil_fractie_override, peil_weerstand_dagen, bergingscoefficient) gaat voor op de tabel.
       afregeling_pad  : bestand met blad Regio_afregeling; standaard de werkmap excel_pad, of als het blad daar ontbreekt
-                        afregeling_v1_LHM2018.xlsx in dezelfde map (zie vind_afregeling)
+                        AFREGELING_BESTAND (set v2) in dezelfde map (zie vind_afregeling)
 
     Meerjarige meteo (optioneel):
       tijdreeks_pad : Excel-bestand met de vier tijdreeksbladen in meerjarig formaat (kolommen dekade, jaar, datum, regio's);
@@ -356,6 +371,10 @@ def draai_regio(
       begin_ow_niet_peil_fractie : beginvulling van het niet-peilbeheerde open water als fractie van de maximale voorraad (0..1);
                       vervangt ow_s0_niet_peil_fractie uit blad Algemeen (eindvulling van het vorige jaar in een doorlopende run)
     """
+    if zout:
+        onbekend = [k_ for k_ in zout if k_ not in ZOUT_SLEUTELS]
+        if onbekend:
+            raise ValueError(f"onbekende zoutsleutel(s) {onbekend}; toegestaan: {ZOUT_SLEUTELS}")
     if kritische_fractie_override is not None and not (0.0 <= kritische_fractie_override <= 1.0):
         raise ValueError(f"kritische_fractie_override moet in [0, 1] liggen, kreeg {kritische_fractie_override}")
     if kc_factor <= 0:
@@ -523,22 +542,23 @@ def draai_regio(
         profiel_id = f"{rij.scenario}|{rij.regio}|{rij.bodemtype}|{rij.landgebruik}|{rij.beheer}"
         s0_override = (begin_voorraad or {}).get(profiel_id)
 
+        zv = lambda k, d: float(zout[k]) if (zout and k in zout) else d
         gemeenschappelijk = dict(
             profiel_id=profiel_id,
             area_m2=float(rij.oppervlak_m2),
             smax1=smax1,
             kritische_fractie=(float(alg["kritische_fractie"]) if kritische_fractie_override is None else float(kritische_fractie_override)),
             s0_1=float(alg["s0_1_fractie"]) * smax1 if s0_override is None else float(s0_override[0]),
-            c0_1=float(alg["c0_1"]),
+            c0_1=zv("c0_1", float(alg["c0_1"])),
             smax2=smax2,
             s0_2=float(alg["s0_2_fractie"]) * smax2 if s0_override is None else float(s0_override[1]),
-            c0_2=float(alg["c0_2"]),
+            c0_2=zv("c0_2", float(alg["c0_2"])),
             max_capillaire_opstijging=float(b["max_capillaire_opstijging_mm_dekade"]) * cap_factor,
             kc_vector=kc[rij.landgebruik].astype(float) * kc_factor,
             kwel=kwel,
             wegzijging=wegzijging,
-            chloride_kwelwater=float(alg["chloride_kwelwater"]),
-            chloride_neerslag=float(alg["chloride_neerslag"]),
+            chloride_kwelwater=zv("chloride_kwelwater", float(alg["chloride_kwelwater"])),
+            chloride_neerslag=zv("chloride_neerslag", float(alg["chloride_neerslag"])),
         )
         basis, peil = ontleed_beheer(rij.beheer)
         extra = {}
@@ -546,15 +566,15 @@ def draai_regio(
             h_peil = beheer.loc[rij.beheer]
             extra = dict(streefpeil_fractie=(streefpeil_fractie_override if streefpeil_fractie_override is not None
                                              else _getal(h_peil, "streefpeil_fractie", rij.beheer)),
-                         chloride_peilwater=_getal(h_peil, "chloride_peilwater_mg_per_l", rij.beheer))
+                         chloride_peilwater=zv("chloride_peilwater", _getal(h_peil, "chloride_peilwater_mg_per_l", rij.beheer)))
         if basis in BRON_PER_BEHEER:
             klasse = BeheerdPeilProfiel if peil else BeheerdProfiel
             profiel = klasse(
                 bron_aanvoer=BRON_PER_BEHEER[basis],
-                kritische_chloride_drempel=float(g["kritische_chloride_mg_per_l"]),
-                chloride_beregeningswater=_beregeningsparameter(beheer, rij.beheer, basis, "chloride_beregeningswater_mg_per_l"),
-                chloride_spoelwater=_beregeningsparameter(beheer, rij.beheer, basis, "chloride_spoelwater_mg_per_l"),
-                doorspoeling_cap=_beregeningsparameter(beheer, rij.beheer, basis, "doorspoeling_cap_mm_dekade"),
+                kritische_chloride_drempel=zv("kritische_chloride", float(g["kritische_chloride_mg_per_l"])),
+                chloride_beregeningswater=zv("chloride_beregeningswater", _beregeningsparameter(beheer, rij.beheer, basis, "chloride_beregeningswater_mg_per_l")),
+                chloride_spoelwater=zv("chloride_spoelwater", _beregeningsparameter(beheer, rij.beheer, basis, "chloride_spoelwater_mg_per_l")),
+                doorspoeling_cap=zv("doorspoeling_cap", _beregeningsparameter(beheer, rij.beheer, basis, "doorspoeling_cap_mm_dekade")),
                 beregening_regel=beregening_regel,
                 **extra, **gemeenschappelijk,
             )
@@ -617,7 +637,7 @@ def draai_regio(
             ow_par["s0_niet_peil_fractie"] = float(min(1.0, max(0.0, begin_ow_niet_peil_fractie)))
         openwater = reken_openwater(ow_par, openwater_opp, tijd_lang,
                                     precipitation, epot, kwel, wegzijging,
-                                    fallback_andere_klasse=float(alg.get("ow_fallback_andere_klasse", 0) or 0) == 1)
+                                    fallback_andere_klasse=(bool(ow_fallback) if ow_fallback is not None else float(alg.get("ow_fallback_andere_klasse", 0) or 0) == 1))
     uitgesloten = (pd.DataFrame(uitgesloten_rijen, columns=["landgebruik", "beheer", "oppervlak_m2"])
                    if uitgesloten_rijen else pd.DataFrame(columns=["landgebruik", "beheer", "oppervlak_m2"]))
     return RegioUitvoer(
@@ -634,5 +654,5 @@ def draai_regio(
         keuzes={"landgebruik_scenario": landgebruik_scenario, "regio": regio,
                 "neerslag": scen_neerslag, "potverdamping": scen_potverdamping,
                 "kwel": scen_kwel, "wegzijging": scen_wegzijging,
-                "afregeling": afr_toegepast},
+                "afregeling": afr_toegepast, "zout": dict(zout) if zout else None},
     )

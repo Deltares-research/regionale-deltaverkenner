@@ -17,16 +17,21 @@ Running the model
 
     pip install -r requirements.txt
     python tests/test_referentie.py              # seconds; reproduces the reference figures of Deelregio17
-    python tests/test_afregeling.py              # all regions with calibration
+    python tests/test_afregeling.py              # all regions with calibration (set v2; argument v1 for the old set)
     python src/model/scenario_regio.py           # one region (Deelregio17, with calibration): plots and Excel output
 
 The input workbooks are in `data/3-input`. New output goes to `data/4-output/runs`; the apps only read the dated folders
 `data/4-output/YYYYMMDD`, so move output to such a folder to view it. The calibration scripts also need the LHM demand
 files in `data/1-external/LHM_resultaten`, which are not in git.
 
-Calibration per region follows the switch `afregeling_gebruiken` in the input workbook (on in v1.0), with the values from
-`data/3-input/afregeling_v1_LHM2018.xlsx`; pass `afregeling=True/False` to `draai_regio` to override it. It is always off
-in the calibration scripts and in the sensitivity script, which vary the calibrated parameters themselves.
+Calibration per region follows the switch `afregeling_gebruiken` in the input workbook (on), with the values from
+`data/3-input/afregeling_v2_LHM2018_netto.xlsx` (set v2, since model version 1.5: level management calibrated on the net LHM
+demand); pass `afregeling=True/False` to `draai_regio` to override the switch, or `afregeling_pad` for the old set
+`afregeling_v1_LHM2018.xlsx`. It is always off in the multi-year runs and the base case (`src/runs`), in the calibration
+scripts and in the sensitivity script.
+
+Examples for Deelregio17: grassland on peat without sprinkling or level management (`src/runs/run_scenario_veengras.py`,
+with set v1) and a run with chloride (`src/runs/run_zout_voorbeeld.py`; illustrative concentrations, not calibrated).
 
 All tests: `python -m unittest discover -s tests` (tests without their data are skipped).
 
@@ -64,7 +69,7 @@ server runs `draai_regio` for the baseline land use (a few seconds) and shows th
 The server (`src/analyze/waterbalance_model.py`) reads the input workbooks in `data/3-input`: the
 parameters and the 2018 weather and seepage series from `scenario_invoer_template.xlsx` (the default,
 also for Kampereiland), the years 1970–2022 from `meteo.xlsx` (deelregio's only), the land use from
-`LandgebruiksOppervlaktes_peil.xlsx` and the calibration from `afregeling_v1_LHM2018.xlsx` (on by default,
+`LandgebruiksOppervlaktes_peil.xlsx` and the calibration from `afregeling_v2_LHM2018_netto.xlsx` (on by default,
 as the switch in the template). Each run gets the closure and consistency checks of
 `src/analyze/waterbalance.py`; the last runs are kept in memory.
 

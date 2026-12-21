@@ -172,3 +172,25 @@ def reken_openwater(par, oppervlakken, tijd_lang, neerslag, epot, kwel, wegzijgi
                                  neerslag.to_numpy(float), epot.to_numpy(float),
                                  kwel.to_numpy(float), wegzijging.to_numpy(float), instroom, vraag))
     return pd.concat(uit, ignore_index=True)
+
+
+def peilbeheer_netto_per_dekade(openwater, tijd_lang, n_dekaden=36):
+    """Netto peilbeheer per dekade in m3, in de zin van de LHM-reeks `vraag_peilbeheer` (toegevoegd 18 dec 2026).
+
+    netto = (verdamping + wegzijging - neerslag - kwel) op het peilbeheerde watervlak, NIET naar 0 afgekapt,
+            + peilaanvulling van het land (aanvoer_peil van de profielen met ' + peil').
+    Positief = tekort (vraag aan water van buiten of uit overschot), negatief = overschot dat overblijft nadat het
+    tekort is gedekt. Het is een rapportagegrootheid: het model rekent verder zoals voorheen (de inlaat `extern` en
+    de `afvoer` van het open water veranderen niet) en de afvoer van het land telt hier niet mee. Beregening uit
+    oppervlaktewater zit er niet in (die staat apart, net als in LHM). Zonder peilbeheerd open water blijft alleen
+    de peilaanvulling van het land over.
+    Retourneert een numpy-array met n_dekaden waarden."""
+    dekaden = range(1, n_dekaden + 1)
+    land = (tijd_lang[tijd_lang["beheer"].str.endswith(" + peil")].groupby("dekade")["aanvoer_peil_m3"].sum()
+            .reindex(dekaden, fill_value=0.0).to_numpy(float))
+    water = np.zeros(n_dekaden)
+    if openwater is not None:
+        o = openwater[openwater["klasse"] == "peilbeheerd"].sort_values("dekade")
+        if len(o) == n_dekaden and float(o["oppervlak_m2"].iloc[0]) > 0:
+            water = (o["verdamping_pot_m3"] + o["wegzijging_m3"] - o["neerslag_m3"] - o["kwel_m3"]).to_numpy(float)
+    return water + land

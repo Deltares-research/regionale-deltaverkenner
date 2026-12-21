@@ -24,6 +24,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter as L
 
 from bodemprofielen import N_DEKADEN
+from openwater import peilbeheer_netto_per_dekade
 
 FONT = "Arial"
 KOP = PatternFill("solid", start_color="DDEBF7")
@@ -80,6 +81,7 @@ def regio_per_dekade(uitvoer) -> pd.DataFrame:
         "Aanvoer_peil": tot["aanvoer_peil_m3"].values,
         "Afvoer_regio": afvoer_regio,
         "Extern_openwater": extern,
+        "Peilbeheer_netto": peilbeheer_netto_per_dekade(ow, uitvoer.tijd_lang, N_DEKADEN),
     })
 
 
@@ -213,9 +215,10 @@ def schrijf_uitvoer_excel(uitvoer, pad: str) -> str:
 
     # ---- blad 1: regio per dekade ----------------------------------------
     koppen = ["dekade", "Prec", "EPot (meteo)", "EPot (crop)", "EAct", "Kwel", "Wegzijging",
-              "Aanvoer opp", "Aanvoer GW", "Afvoer land", "Peilaanvulling land (zone 2)", "Afvoer regio", "Extern (open water)"]
+              "Aanvoer opp", "Aanvoer GW", "Afvoer land", "Peilaanvulling land (zone 2)", "Afvoer regio", "Extern (open water)",
+              "Peilbeheer netto (LHM-zin, negatief = overschot)"]
     eenheden = ["-", "mm/dekade", "mm/dekade", "mm/dekade", "mm/dekade", "mm/dekade", "mm/dekade",
-                "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade"]
+                "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade", "m3/dekade"]
     n_kol = len(koppen)
     _kop(ws, 1, koppen)
     _kop(ws, 2, eenheden)
@@ -328,7 +331,10 @@ def schrijf_uitvoer_excel(uitvoer, pad: str) -> str:
                               "Alle als som over de profielen. Totale aanvoer uit oppervlaktewater = Aanvoer opp + Peilaanvulling land. "
                               "Afvoer regio = afvoer uit het open water (is gelijk aan Afvoer land als er geen open water is "
                               "doorgerekend); Extern (open water) = water van buiten de regio dat nodig is omdat het open water "
-                              "de aanvoer niet kan leveren (peilbeheerd: inlaat; niet peilbeheerd: tekort)."),
+                              "de aanvoer niet kan leveren (peilbeheerd: inlaat; niet peilbeheerd: tekort). "
+                              "Peilbeheer netto (LHM-zin) = (verdamping + wegzijging - neerslag - kwel) op het peilbeheerde watervlak, niet naar 0 afgekapt, "
+                              "plus Peilaanvulling land (zone 2); positief = tekort, negatief = overschot. Rapportagereeks voor de vergelijking met "
+                              "LHM vraag_peilbeheer; de modelrekening is er niet door veranderd (zie documentatie/peilbeheer-netto-lhm.md)."),
         ("Blad Open_water", "Per open-waterbakje (peilbeheerd, niet peilbeheerd) de balans per dekade in m3: neerslag, kwel, "
                             "instroom (afvoer van de landprofielen), verdamping (potentieel = Makkink x factor, werkelijk), wegzijging, "
                             "onttrekking voor beregening/peilaanvulling van het land, extern, afvoer en voorraad. Het peilbeheerde "

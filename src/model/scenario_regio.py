@@ -26,8 +26,8 @@ EXCEL = "../../data/3-input/scenario_invoer_template.xlsx"      # relatief aan d
 
 LANDGEBRUIK_PAD = "../../data/3-input/LandgebruiksOppervlaktes_peil.xlsx"   # bladen Landgebruik_basecase en Landgebruik_scenario
 LANDGEBRUIK_SCENARIO = "baseline"            # "baseline" (basecase) of "scenario"
-AFREGELING = True                           # True = afregeling per regio gebruiken (blad Regio_afregeling, zie afregeling_v1_LHM2018.xlsx)
-AFREGELING_PAD = "../../data/3-input/afregeling_v1_LHM2018.xlsx"   # bestand met blad Regio_afregeling; None = dezelfde werkmap als EXCEL
+AFREGELING = True                           # True = afregeling per regio gebruiken (blad Regio_afregeling, zie afregeling_v2_LHM2018_netto.xlsx)
+AFREGELING_PAD = "../../data/3-input/afregeling_v2_LHM2018_netto.xlsx"   # bestand met blad Regio_afregeling (v1.5: set v2, netto peilbeheer; de oude set v1 staat er nog naast); None = dezelfde werkmap als EXCEL
 REGIO = "Deelregio17"
 
 SCEN_NEERSLAG = "Deelregio17"                 # kolomnaam in blad Neerslag

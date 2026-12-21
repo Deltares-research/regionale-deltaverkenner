@@ -8,7 +8,7 @@ Inputs (``data/3-input``):
     scenario_invoer_template.xlsx         parameters and the 2018 weather and seepage series (also Kampereiland)
     LandgebruiksOppervlaktes_peil.xlsx    land use areas, sheet Landgebruik (scenario 'baseline', all regions)
     meteo.xlsx                            weather and seepage 1970-2022 per deelregio (not Kampereiland)
-    afregeling_v1_LHM2018.xlsx            calibration per region (used when calibration is on)
+    afregeling_v2_LHM2018_netto.xlsx      calibration per region (used when calibration is on)
 
 The weather and seepage series of a region are its own columns (named after the region). ``jaar=None``
 uses the 2018 series of the template; a year uses meteo.xlsx. Calibration follows the switch in the

@@ -22,3 +22,6 @@ Test (test_afregeling.py): met afregeling=True reproduceert het model voor alle 
 
 ## Beperkingen
 Eén droog jaar (2018), geen ETa-controle tegen LHM (ETa gemiddeld +16% t.o.v. de basis), de afregeling is effectief en niet fysisch. Open bij de client: 475 dagen = c of tau, definitie LHM-peilbeheer.
+
+## Aanvulling 21 december 2026 (v1.5): set v2_LHM2018_netto
+Het model-peilbeheer in de afregeling is vervangen door de netto reeks (`openwater.peilbeheer_netto_per_dekade`), in dezelfde zin als de LHM-reeks `vraag_peilbeheer`. De streefpeil_fractie en de keuze voor de vertraging zijn opnieuw bepaald (bestand `invoer/afregeling_v2_LHM2018_netto.xlsx`, afregelset `v2_LHM2018_netto`); de cap_factor is gelijk aan v1. Zie `herafregeling-netto-v2.md`. De set v1 blijft beschikbaar voor reproductie van eerdere uitkomsten.

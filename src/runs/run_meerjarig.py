@@ -7,12 +7,13 @@ import sys, time, os
 import numpy as np, pandas as pd
 from multiprocessing import Pool
 from regiomodel import draai_regio
+from openwater import peilbeheer_netto_per_dekade
 EXCEL = str(INVOER / "scenario_invoer_template.xlsx"); LG = str(INVOER / "LandgebruiksOppervlaktes_peil.xlsx"); METEO = str(INVOER / "meteo.xlsx")
 JAREN = list(range(1970, 2023)); ZOMER = (10, 27)
 LGDF = pd.read_excel(LG, sheet_name="Landgebruik")   # alle regio's, scenario baseline
 
 def een_jaar(r, jaar):
-    u = draai_regio(EXCEL, "baseline", r, r, r, r, r, landgebruik_df=LGDF, tijdreeks_pad=METEO, jaar=jaar)
+    u = draai_regio(EXCEL, "baseline", r, r, r, r, r, landgebruik_df=LGDF, tijdreeks_pad=METEO, jaar=jaar, afregeling=False)
     assert u.balans_sluit() and u.balans_openwater_sluit(), (r, jaar)
     return kern(u, r, jaar)
 
@@ -43,6 +44,9 @@ def kern(u, r, jaar):
         extern=d["extern"].sum() / m, doorspoeling=d["spoel"].sum() / m, afvoer_regio=d["afvoer_regio"].sum() / m, verdamping_ow=d["ow_verdamping"].sum() / m,
         extern_zomer=d["extern"][z].sum() / m, beregening_zomer=(d["aanvoer_opp_m3"][z].sum() + d["aanvoer_gw_m3"][z].sum()) / m,
         peilaanvulling_zomer=d["aanvoer_peil_m3"][z].sum() / m, eta_zomer=d["eta_m3"][z].sum() / m)
+    # netto peilbeheer in LHM-zin (positief = tekort, negatief = overschot); zie documentatie/peilbeheer-netto-lhm.md
+    pn = peilbeheer_netto_per_dekade(ow, tl) / m
+    rij.update(peilbeheer_netto=pn.sum(), peilbeheer_netto_zomer=pn[z].sum(), peilbeheer_overschot=pn[pn < 0].sum())
     rij["beregening"] = rij["beregening_opp"] + rij["beregening_gw"]
     rij["totaal_van_buiten"] = rij["beregening_gw"] + rij["doorspoeling"] + rij["extern"]
     rij["totaal_van_buiten_zomer"] = d["aanvoer_gw_m3"][z].sum() / m + d["spoel"][z].sum() / m + rij["extern_zomer"]

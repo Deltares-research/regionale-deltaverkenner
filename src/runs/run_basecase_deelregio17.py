@@ -63,6 +63,7 @@ uitvoer = draai_regio(
     eenheid_kwel=EENHEID_KWEL, eenheid_wegzijging=EENHEID_WEGZIJGING,
     schrikkeljaar=SCHRIKKELJAAR, landgebruik_pad=LANDGEBRUIK_PAD,
     beregening_regel_override=BEREGENING_REGEL,
+    afregeling=False,   # basecase zonder afregeling, onafhankelijk van de schakelaar in de invoerwerkmap
 )
 print(f"\n{len(uitvoer.profielen)} profielen, {uitvoer.profielen['area_m2'].sum():,.0f} m2 doorgerekend")
 print("Balans land sluit:      ", uitvoer.balans_sluit())

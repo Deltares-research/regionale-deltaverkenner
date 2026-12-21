@@ -55,7 +55,7 @@ def regio(r):
     def stap(j):
         nonlocal land, frac
         u = draai_regio(EXCEL, "baseline", r, r, r, r, r, landgebruik_df=LGDF, tijdreeks_pad=METEO, jaar=j,
-                        begin_voorraad=land, begin_ow_niet_peil_fractie=frac)
+                        begin_voorraad=land, begin_ow_niet_peil_fractie=frac, afregeling=False)
         assert u.balans_sluit() and u.balans_openwater_sluit(), (r, j)
         return u
     for j in SPINUP:

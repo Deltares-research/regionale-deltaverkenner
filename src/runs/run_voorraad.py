@@ -36,8 +36,8 @@ def regio(r):
     rows = []; vorig = None
     for j in JAREN:
         kw = dict(landgebruik_df=LGDF, tijdreeks_pad=METEO, jaar=j)
-        uA = draai_regio(EXCEL, "baseline", r, r, r, r, r, **kw); rows.append(metrics(uA, r, j, "A"))
-        uB = draai_regio(EXCEL, "baseline", r, r, r, r, r, begin_voorraad=vorig, **kw); rows.append(metrics(uB, r, j, "B"))
+        uA = draai_regio(EXCEL, "baseline", r, r, r, r, r, **kw, afregeling=False); rows.append(metrics(uA, r, j, "A"))
+        uB = draai_regio(EXCEL, "baseline", r, r, r, r, r, begin_voorraad=vorig, **kw, afregeling=False); rows.append(metrics(uB, r, j, "B"))
         assert uB.balans_sluit() and uB.balans_openwater_sluit()
         vorig = {pid: (p.results["voorraad1_einde"].iloc[35], p.results["voorraad2_einde"].iloc[35]) for pid, p in uB.profielobjecten.items()}
     pd.DataFrame(rows).to_pickle(f"voorraad/{r}.pkl"); print(r, flush=True); return r

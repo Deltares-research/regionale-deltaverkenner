@@ -115,7 +115,7 @@ class TestScenarioRun(unittest.TestCase):
     def test_inlet_drops(self):
         self.assertEqual(self.scen["scenario"], m.SCENARIO)
         self.assertAlmostEqual(self.base["area_m2"], self.scen["area_m2"], delta=1)
-        self.assertAlmostEqual(self.total(self.scen, "extern") - self.total(self.base, "extern"), -21.5, delta=0.3)
+        self.assertAlmostEqual(self.total(self.scen, "extern") - self.total(self.base, "extern"), -21.8, delta=0.3)   # calibration set v2 (v1: -21.5)
         self.assertLess(self.total(self.scen, "aanvoer_peil"), self.total(self.base, "aanvoer_peil"))
 
 

@@ -350,6 +350,12 @@ class BodemProfielBase:
         voorraad2_begin[0] = self.s0_2
         cl2_begin = np.empty(N_DEKADEN + 1)
         cl2_begin[0] = self.c0_2
+        # Zoutmassa wordt expliciet doorgegeven (v1.3): met alleen de concentratie raakt zout kwijt als de voorraad aan het
+        # einde van een dekade onder de vangrail (0,1 mm) komt, omdat concentratie = massa / max(voorraad, 0,1).
+        massa1_begin_arr = np.empty(N_DEKADEN + 1)
+        massa1_begin_arr[0] = self.s0_1 * self.c0_1
+        massa2_begin_arr = np.empty(N_DEKADEN + 1)
+        massa2_begin_arr[0] = self.s0_2 * self.c0_2
 
         kolommen = [
             "neerslag", "epot_potentieel", "kwel", "wegzijging",
@@ -358,16 +364,17 @@ class BodemProfielBase:
             "voorraad1_einde", "cl1_einde",
             "aanvoer_peil", "overstort2", "voorraad2_einde", "cl2_einde",
             "water_afgevoerd_totaal", "zout_afgevoerd_totaal",
+            "massa1_einde", "massa2_einde",
         ]
         data = {k: np.zeros(N_DEKADEN) for k in kolommen}
 
         for i in range(N_DEKADEN):          # i=0 .. 35  <->  dekade 1 .. 36
             vb1 = voorraad1_begin[i]
             clb1 = cl1_begin[i]
-            massa1_begin = vb1 * clb1
+            massa1_begin = massa1_begin_arr[i]
             vb2 = voorraad2_begin[i]
             clb2 = cl2_begin[i]
-            massa2_begin = vb2 * clb2
+            massa2_begin = massa2_begin_arr[i]
 
             neerslag_i = p[i]
             kwel_i = kwel_arr[i]
@@ -493,6 +500,10 @@ class BodemProfielBase:
             cl1_begin[i + 1] = cl1_einde
             voorraad2_begin[i + 1] = voorraad2_einde
             cl2_begin[i + 1] = cl2_einde
+            massa1_begin_arr[i + 1] = massa1_voor_spoelafvoer - vracht_afvoer_spoeling_bypass
+            massa2_begin_arr[i + 1] = massa2_na_aanvoer - vracht_overstort2
+            data["massa1_einde"][i] = massa1_begin_arr[i + 1]      # mg/m2
+            data["massa2_einde"][i] = massa2_begin_arr[i + 1]
 
         df = pd.DataFrame(data, index=pd.RangeIndex(1, N_DEKADEN + 1, name="dekade"))
         # Bron van het aangevoerde water (berekening zelf verandert niet)
